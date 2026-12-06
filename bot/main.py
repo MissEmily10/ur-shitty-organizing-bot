@@ -5163,6 +5163,9 @@ async def set_commands(app: Application) -> None:
         reset = await notes_reset.run(app.bot, c.OWNER_ID)
         if reset:
             await app.bot.send_message(c.OWNER_ID, reset)
+        updated = await notes_reset.run_updates(c.OWNER_ID, today.strftime("%d.%m"))
+        if updated:
+            await app.bot.send_message(c.OWNER_ID, "\n".join(updated))
         if seeded.startswith("загружено"):
             text, kb = await _tt_view(c.OWNER_ID)
             await app.bot.send_message(

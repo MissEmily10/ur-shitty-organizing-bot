@@ -81,3 +81,43 @@ async def run(bot, uid: int, author: str = "") -> str | None:
     await notion.set_value(key, "done")
     return (f"🧹 Убрала в корзину Notion {removed} старых заметок (список — файлом выше) и оставила только твои задачи:\n\n"
             + "\n".join(made))  # fmt: skip
+
+
+# ---------- разовые правки уже созданных задач (data/owner_notes_updates.json) ----------
+# [{"id", "find": название главной задачи, "text": новый текст (старый — в «🕘 Было до правки»), "steps": [...]}]
+# Новые шаги создаются ДО удаления старых: иначе главная без открытых подзадач закрылась бы сама.
+
+UPDATES_FILE = RESET_FILE.parent / "owner_notes_updates.json"
+
+
+async def run_updates(uid: int, today: str) -> list[str]:
+    if not uid or not UPDATES_FILE.exists():
+        return []
+    out = []
+    for upd in json.loads(UPDATES_FILE.read_text(encoding="utf-8")):
+        key = f"seed:notes_update:{upd['id']}"
+        if await notion.get_value(key):
+            continue
+        await notion.set_value(key, "started")
+        notes = await notion.open_notes(uid, limit=2000)
+        main = next((n for n in notes if not n.get("parent_id") and n["title"].strip().lower() == upd["find"].lower()), None)
+        if not main:
+            out.append(f"⚠️ Не нашла задачу «{upd['find']}» — план не добавила.")
+            await notion.set_value(key, "not found")
+            continue
+        author = main.get("author") or ""
+        old = await notion.children(main["id"])
+        if upd.get("text"):
+            await notion.rewrite(main["id"], main["title"], to_blocks(upd["text"]), today)
+        for s in upd.get("steps") or []:
+            child, _ = await notion.create_idea(s["title"], "Текст", [], to_blocks(s.get("text", "")), [], uid, author,
+                                                when=s.get("when"), ai_type=TASK_TYPE, parent=main["id"])  # fmt: skip
+            await notion.set_type(child, TASK_TYPE)
+        for k in old:
+            if upd.get("steps"):
+                await notion.trash(k["id"])
+        steps = upd.get("steps") or []
+        out.append(f"🎓 «{main['title']}»: твой план — {len(steps)} шагов, последний срок "
+                   f"{steps[-1]['when'][8:10]}.{steps[-1]['when'][5:7]}" + (f"; прежние {len(old)} шагов — в корзине Notion." if old and steps else "."))
+        await notion.set_value(key, "done")
+    return out

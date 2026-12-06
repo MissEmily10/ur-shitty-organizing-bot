@@ -57,6 +57,34 @@ async def run():
     # второй запуск: новые задачи не трогаются
     n = len(created)
     assert await notes_reset.run(app.bot, 42) is None and trashed == ["o1", "o2"] and len(created) == n
+    # её план с дедлайнами вместо примерных шагов: новые шаги — раньше, чем старые уходят в корзину
+    log = []
+    real_trash = notion.trash
+
+    async def trash2(pid):
+        log.append(("trash", pid))
+        await real_trash(pid)
+
+    async def children(pid):
+        return [{"id": c[0]} for c in created if c[3] == pid and c[0] not in trashed]
+
+    rewritten = []
+
+    async def rewrite(pid, title, blocks, stamp):
+        rewritten.append((pid, title, blocks, stamp))
+
+    async def open_notes2(uid, limit=500):
+        return [{"id": c[0], "title": c[1], "url": "", "when": c[2], "parent_id": c[3], "author": c[4]} for c in created if c[0] not in trashed]
+
+    notion.trash, notion.children, notion.rewrite, notion.open_notes = trash2, children, rewrite, open_notes2
+    before = len(created)
+    report = await notes_reset.run_updates(42, "06.12")
+    new = [c for c in created[before:]]
+    assert len(new) == 8 and all(c[3] == project[0] for c in new) and new[-1][2] == "2027-02-28" and new[0][1].startswith("ИП 6–13.12")
+    assert sorted(p for _, p in log) == sorted(s[0] for s in steps), "старые ИП 1–9 — в корзину"
+    assert rewritten[0][0] == project[0] and rewritten[0][1] == "Сделать индивидуальный проект" and any(b["type"] == "heading_1" for b in rewritten[0][2])
+    assert "8 шагов" in report[0] and "28.02" in report[0] and "9 шагов" in report[0], report
+    assert await notes_reset.run_updates(42, "06.12") == [] and len(created) == before + 8, "второй раз — ничего"
     print("notes reset OK")
 
 
