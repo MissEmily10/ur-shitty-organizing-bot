@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Фокус</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: #121114; --card: #1B1A1F; --card2: #24222A; --line: #34313B;
+    --text: #F5F3EF; --muted: #A9A5AE; --accent: #F2994A; --accent-ink: #1B1A1F;
+    --fire: #E5534B; --soon: #F2994A; --later: #8A8A95; --rest: #7BC8A4;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: Rubik, -apple-system, system-ui, sans-serif; }
+  body { padding: 16px 16px 40px; max-width: 720px; margin: 0 auto; -webkit-tap-highlight-color: transparent; }
+  h1 { font-size: 20px; font-weight: 800; margin: 4px 0 14px; }
+  h2 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin: 18px 0 8px; font-weight: 800; }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 0; border-radius: 14px; padding: 10px 14px; background: var(--card2); font-weight: 700; }
+  button.primary { background: var(--accent); color: var(--accent-ink); }
+  button.ghost { background: transparent; border: 1.5px solid var(--line); }
+  button:disabled { opacity: .45; cursor: default; }
+  select, input { background: var(--card2); border: 1.5px solid var(--line); border-radius: 12px; padding: 9px 10px; width: 100%; }
+  .tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 8px; scrollbar-width: none; }
+  .tabs button { white-space: nowrap; padding: 8px 12px; border-radius: 999px; font-size: 14px; }
+  .tabs button.on { background: var(--accent); color: var(--accent-ink); }
+  .card { background: var(--card); border-radius: 22px; padding: 16px; margin-bottom: 12px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 0; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .small { font-size: 13px; }
+  .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pills button { padding: 8px 12px; border-radius: 999px; font-size: 14px; }
+  .pills button.on { background: var(--accent); color: var(--accent-ink); }
+  .clock { position: relative; width: min(280px, 72vw); aspect-ratio: 1; margin: 8px auto 10px; }
+  .clock svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .clock .num { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .clock .time { font-size: clamp(44px, 15vw, 64px); font-weight: 800; font-variant-numeric: tabular-nums; }
+  .clock .phase { font-size: 15px; font-weight: 700; color: var(--accent); }
+  .rest .clock .phase { color: var(--rest); }
+  .task-now { text-align: center; font-weight: 700; font-size: 17px; margin: 2px 0 12px; }
+  .list { display: flex; flex-direction: column; gap: 6px; }
+  .item { display: flex; gap: 10px; align-items: center; background: var(--card2); border-radius: 14px; padding: 10px 12px; border-left: 4px solid var(--later); }
+  .item.fire { border-left-color: var(--fire); } .item.soon { border-left-color: var(--soon); }
+  .item.sel { outline: 2px solid var(--accent); }
+  .item .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .item .w { color: var(--muted); font-size: 12px; }
+  .item button { padding: 6px 10px; border-radius: 10px; font-size: 14px; }
+  .num-badge { width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; flex: none; }
+  .matrix { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .quad { background: var(--card2); border-radius: 16px; padding: 10px; min-height: 130px; border: 2px solid transparent; }
+  .quad.target { border-color: var(--accent); }
+  .quad h3 { margin: 0 0 6px; font-size: 13px; }
+  .quad .hint { color: var(--muted); font-size: 11px; margin-bottom: 6px; }
+  .chip { display: flex; gap: 6px; align-items: center; background: var(--card); border-radius: 10px; padding: 6px 8px; margin-bottom: 5px; font-size: 13px; }
+  .chip.sel { outline: 2px solid var(--accent); }
+  .chip span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .chip button { padding: 3px 7px; font-size: 12px; border-radius: 8px; }
+  .big { font-size: 22px; font-weight: 800; margin: 6px 0 12px; }
+  .banner { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 14px;
+            background: rgba(18,17,20,.94); z-index: 9; text-align: center; padding: 24px; }
+  .banner.show { display: flex; }
+  .banner .msg { font-size: clamp(34px, 10vw, 56px); font-weight: 800; }
+  .toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: var(--card2); padding: 10px 16px; border-radius: 14px;
+           font-size: 14px; display: none; z-index: 10; max-width: calc(100% - 32px); }
+  .toast.show { display: block; }
+  label.check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+  label.check input { width: auto; }
+  @media (max-width: 420px) { .matrix { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<h1>⏱ Фокус</h1>
+<div class="tabs" id="tabs"></div>
+<div id="view"></div>
+<div class="banner" id="banner"><div class="msg" id="bannerMsg"></div><div class="muted" id="bannerSub"></div><button class="primary" id="bannerOk">Ок</button></div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const P = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
+if (TG) { TG.ready(); TG.expand(); }
+const AUTH = P.k ? "k " + P.k : TG ? "tg " + TG.initData : "";
+const TABS = [["timer", "⏱ Таймер"], ["plan", "🗓 План дня"], ["matrix", "🎯 Матрица"], ["frog", "🐸 Лягушка"], ["ivy", "📝 Айви Ли"], ["ott", "1-3-5"]];
+const TECHS = {
+  pomodoro: { name: "🍅 Помодоро", hint: "Работа и отдых по очереди, после 4 отрезков — длинный перерыв." },
+  "5217": { name: "⏳ 52/17", hint: "52 минуты работы → 17 отдыха (или 112/26). Наблюдение DeskTime за самыми продуктивными." },
+  flow: { name: "🌊 Поток", hint: "Таймер считает вверх. Работаешь, пока идёт; «Устала» — отдых ≈ пятая часть работы." },
+  timebox: { name: "🧱 Блок", hint: "Фиксированный блок времени. Кончился — стоп, даже если не доделала: дальше следующий." },
+};
+const TECH_ORDER = ["pomodoro", "5217", "flow", "timebox"]; // ключ "5217" — число, порядок в объекте не гарантирован
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("focus:" + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem("focus:" + k, JSON.stringify(v)); } catch (e) {} },
+};
+
+let D = null; // данные с сервера
+let tab = P.tab || (P.task ? "timer" : store.get("tab", "timer"));
+const T = { // состояние таймера
+  tech: P.tech === "frog" ? "pomodoro" : (P.tech in TECHS ? P.tech : store.get("tech", "pomodoro")),
+  work: +P.min && P.tech === "timebox" ? +P.min : store.get("work", 25),
+  ratio: store.get("ratio", 5), restCustom: store.get("restCustom", 5),
+  preset5217: store.get("preset5217", "52"),
+  box: +P.min || 50,
+  task: P.task || "", phase: "idle", endAt: 0, startAt: 0, pausedLeft: 0, round: 0, total: 0, music: store.get("music", true),
+};
+if (P.tech === "timebox") T.tech = "timebox";
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function toast(text, ms = 2600) { const t = $("#toast"); t.textContent = text; t.classList.add("show"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), ms); }
+
+async function api(path, body) {
+  const opts = { method: body ? "POST" : "GET", headers: { "X-Auth": AUTH } };
+  if (body) { opts.body = JSON.stringify(body); opts.headers["Content-Type"] = "application/json"; }
+  const r = await fetch("/focus/api/" + path, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "ошибка " + r.status);
+  return j;
+}
+
+async function load() {
+  if (!AUTH) { $("#view").innerHTML = '<div class="card">Открой эту страницу из бота (/focus) или из виджета.</div>'; return; }
+  try { D = await api("data"); } catch (e) { $("#view").innerHTML = `<div class="card">Не получилось загрузить: ${esc(e.message)}</div>`; return; }
+  if (!T.task && D.plan.length) T.task = (D.plan.find((b) => b.end > D.now) || D.plan[0]).task;
+  if (!T.task && D.frog) T.task = D.frog;
+  render();
+}
+const taskById = (id) => (D && D.tasks.find((t) => t.id === id)) || null;
+const taskTitle = (id) => { const t = taskById(id); const b = D && D.plan.find((x) => x.task === id); return t ? t.title : b ? b.title : ""; };
+
+// ---------- звук, уведомления, музыка ----------
+let audio = null;
+function unlockAudio() { if (!audio) { try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} } if (audio && audio.state === "suspended") audio.resume(); }
+function beep(kind) {
+  if (!audio) return;
+  const notes = kind === "rest" ? [880, 660, 523] : [523, 660, 880, 1046];
+  notes.forEach((f, i) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * 0.22;
+    o.type = "sine"; o.frequency.value = f; o.connect(g); g.connect(audio.destination);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    o.start(t); o.stop(t + 0.22);
+  });
+  if (TG && TG.HapticFeedback) TG.HapticFeedback.notificationOccurred("success");
+  else if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+}
+function notify(title, body) {
+  try { if ("Notification" in window && Notification.permission === "granted" && document.hidden) new Notification(title, { body }); } catch (e) {}
+}
+function banner(msg, sub) { $("#bannerMsg").textContent = msg; $("#bannerSub").textContent = sub || ""; $("#banner").classList.add("show"); }
+$("#bannerOk").onclick = () => $("#banner").classList.remove("show");
+async function music(action) {
+  if (!T.music || !D || !D.music.connected) return;
+  try { await api("music", { action }); } catch (e) { toast("🎵 " + e.message, 4000); }
+}
+let wake = null;
+async function keepAwake(on) {
+  try { if (on && navigator.wakeLock && !wake) wake = await navigator.wakeLock.request("screen"); if (!on && wake) { wake.release(); wake = null; } } catch (e) {}
+}
+
+// ---------- таймер ----------
+function lengths() {
+  if (T.tech === "5217") return T.preset5217 === "112" ? [112, 26, 26] : [52, 17, 17];
+  if (T.tech === "timebox") return [T.box, 10, 10];
+  const rest = T.ratio === 0 ? T.restCustom : Math.max(1, Math.round(T.work / T.ratio));
+  return [T.work, rest, rest * 3];
+}
+function start() {
+  unlockAudio();
+  try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch (e) {}
+  if (T.phase === "paused") { T.endAt = Date.now() + T.pausedLeft; T.phase = T.pausedPhase; music(T.phase === "work" ? "play" : "pause"); keepAwake(true); render(); return; }
+  T.round = 0; T.total = 0; beginWork();
+}
+function beginWork() {
+  T.phase = "work"; T.startAt = Date.now();
+  T.endAt = T.tech === "flow" ? 0 : Date.now() + lengths()[0] * 60000;
+  music("play"); keepAwake(true); render();
+}
+function beginRest(minutes) {
+  T.phase = "rest"; T.startAt = Date.now(); T.endAt = Date.now() + minutes * 60000; music("pause"); render();
+}
+async function finishWork() {
+  const minutes = Math.max(1, Math.round((Date.now() - T.startAt) / 60000));
+  T.round += 1; T.total += minutes;
+  api("log", { task: T.task, tech: T.tech, minutes }).then((j) => { if (D) D.stats = { ...D.stats, ...j.stats }; }).catch(() => {});
+  const [, rest, long] = lengths();
+  if (T.tech === "timebox") {
+    beep("rest"); stop(true);
+    const next = D && D.plan.find((b) => b.start > (D.now || "") && b.task !== T.task);
+    banner("Стоп ⏹", next ? `Блок кончился. Дальше: ${next.start} — ${next.title}` : "Блок кончился. Отдохни 10 минут.");
+    notify("Стоп — блок кончился", next ? "Дальше: " + next.title : "Отдохни 10 минут");
+    return;
+  }
+  const r = T.tech === "flow" ? Math.max(5, Math.round(minutes / 5)) : T.tech === "pomodoro" && T.round % 4 === 0 ? long : rest;
+  beep("rest"); banner("Перерыв 🌿", `${r} мин. Встань, попей воды, посмотри вдаль.`); notify("Перерыв 🌿", `${r} минут`);
+  beginRest(r);
+}
+function finishRest() {
+  beep("work"); banner("За работу 🔥", taskTitle(T.task) || ""); notify("За работу 🔥", taskTitle(T.task) || "");
+  beginWork();
+}
+function pause() { T.pausedLeft = T.endAt - Date.now(); T.pausedPhase = T.phase; T.phase = "paused"; music("pause"); render(); }
+function stop(silent) {
+  if (!silent && T.phase === "work" && T.tech === "flow") { finishWork(); return; }
+  T.phase = "idle"; music("pause"); keepAwake(false); document.title = "Фокус"; render();
+}
+setInterval(() => {
+  if (T.phase === "work" && T.tech !== "flow" && Date.now() >= T.endAt) finishWork();
+  else if (T.phase === "rest" && Date.now() >= T.endAt) finishRest();
+  paintClock();
+}, 250);
+document.addEventListener("visibilitychange", paintClock);
+const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
+function paintClock() {
+  const time = $("#clockTime"), ring = $("#ring");
+  if (!time) return;
+  let left = 0, part = 0;
+  if (T.phase === "work" && T.tech === "flow") { left = Date.now() - T.startAt; part = (left / 60000 % 60) / 60; }
+  else if (T.phase === "work" || T.phase === "rest") { const full = T.endAt - T.startAt; left = T.endAt - Date.now(); part = 1 - left / full; }
+  else if (T.phase === "paused") { left = T.pausedLeft; }
+  else { left = (T.tech === "flow" ? 0 : lengths()[0]) * 60000; }
+  time.textContent = mmss(left);
+  if (ring) ring.style.strokeDashoffset = String(2 * Math.PI * 92 * (1 - Math.min(1, Math.max(0, part))));
+  if (T.phase === "work" || T.phase === "rest") document.title = `${mmss(left)} · ${T.phase === "work" ? "работа" : "перерыв"}`;
+}
+
+function taskOptions(selected) {
+  const opts = ['<option value="">— без задачи —</option>'];
+  for (const t of (D ? D.tasks : [])) opts.push(`<option value="${esc(t.id)}" ${t.id === selected ? "selected" : ""}>${esc((t.parent ? t.parent + " › " : "") + t.title)}</option>`);
+  if (selected && !taskById(selected) && taskTitle(selected)) opts.push(`<option value="${esc(selected)}" selected>${esc(taskTitle(selected))}</option>`);
+  return opts.join("");
+}
+
+function viewTimer() {
+  const running = T.phase !== "idle";
+  const tech = TECHS[T.tech];
+  let settings = "";
+  if (T.tech === "pomodoro") {
+    settings = `<div class="row"><div class="grow"><div class="muted small">Работа, мин</div>
+      <input id="work" type="number" min="5" max="120" value="${T.work}" ${running ? "disabled" : ""}></div>
+      <div class="grow"><div class="muted small">Отдых</div><select id="ratio" ${running ? "disabled" : ""}>
+      ${[[5, "5:1"], [4, "4:1"], [3, "3:1"], [0, "своё"]].map(([v, l]) => `<option value="${v}" ${T.ratio === v ? "selected" : ""}>${l}${v ? ` · ${Math.max(1, Math.round(T.work / v))} мин` : ""}</option>`).join("")}
+      </select></div>${T.ratio === 0 ? `<div class="grow"><div class="muted small">Отдых, мин</div><input id="restCustom" type="number" min="1" max="60" value="${T.restCustom}" ${running ? "disabled" : ""}></div>` : ""}</div>
+      <div class="muted small" style="margin-top:6px">После 4 отрезков — длинный перерыв ${lengths()[2]} мин.</div>`;
+  } else if (T.tech === "5217") {
+    settings = `<div class="pills">${[["52", "52 / 17"], ["112", "112 / 26"]].map(([v, l]) => `<button data-preset="${v}" class="${T.preset5217 === v ? "on" : ""}" ${running ? "disabled" : ""}>${l}</button>`).join("")}</div>`;
+  } else if (T.tech === "timebox") {
+    settings = `<div class="muted small">Длина блока, мин</div><input id="box" type="number" min="10" max="240" value="${T.box}" ${running ? "disabled" : ""}>`;
+  } else {
+    const avg = D && D.stats.flow_avg;
+    settings = `<div class="muted small">${avg ? `Обычно ты в потоке ~${avg} мин — удобная длина помодоро для тебя.` : "Поработай так пару раз — подскажу твою длину отрезка."}</div>`;
+  }
+  const mus = D && D.music;
+  const musicLine = !mus ? "" : mus.connected
+    ? `<label class="check"><input type="checkbox" id="music" ${T.music ? "checked" : ""}> 🎵 Spotify: на работе играет${mus.playlist ? " твой плейлист" : ""}, на перерыве — пауза</label>`
+    : `<div class="muted small">🎵 Музыка: подключи Spotify — /spotify в боте${mus.playlist ? "" : ", потом /playlist ссылка"}.</div>`;
+  const phase = { idle: "готово", work: "работа", rest: "перерыв", paused: "пауза" }[T.phase];
+  return `
+  <div class="card ${T.phase === "rest" ? "rest" : ""}">
+    <div class="pills">${TECH_ORDER.map((k) => [k, TECHS[k]]).map(([k, v]) => `<button data-tech="${k}" class="${T.tech === k ? "on" : ""}" ${running ? "disabled" : ""}>${v.name}</button>`).join("")}</div>
+    <div class="muted small" style="margin-top:8px">${esc(tech.hint)}</div>
+    <div class="clock"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="92" fill="none" stroke="#2C2A31" stroke-width="10"/>
+      <circle id="ring" cx="100" cy="100" r="92" fill="none" stroke="${T.phase === "rest" ? "var(--rest)" : "var(--accent)"}" stroke-width="10" stroke-linecap="round"
+        stroke-dasharray="${(2 * Math.PI * 92).toFixed(1)}" stroke-dashoffset="${(2 * Math.PI * 92).toFixed(1)}"/></svg>
+      <div class="num"><div class="time" id="clockTime">00:00</div><div class="phase">${phase}${T.round ? ` · ${T.round} отр.` : ""}</div></div></div>
+    <div class="task-now">${T.task === (D && D.frog) ? "🐸 " : ""}${esc(taskTitle(T.task) || "Без задачи")}</div>
+    <div class="row" style="justify-content:center">
+      ${T.phase === "idle" || T.phase === "paused" ? `<button class="primary" id="start">${T.phase === "paused" ? "▶ Продолжить" : "▶ Начать"}</button>` : ""}
+      ${T.phase === "work" && T.tech !== "flow" || T.phase === "rest" ? `<button id="pause">⏸ Пауза</button>` : ""}
+      ${T.phase === "work" && T.tech === "flow" ? `<button class="primary" id="tired">😮‍💨 Устала — отдых</button>` : ""}
+      ${T.phase === "rest" ? `<button id="skip">⏭ Хватит отдыха</button>` : ""}
+      ${running ? `<button class="ghost" id="stop">⏹ Стоп</button>` : ""}
+      ${T.task && taskById(T.task) ? `<button class="ghost" id="done">✓ Задача сделана</button>` : ""}
+    </div>
+  </div>
+  <div class="card">
+    <h2 style="margin-top:0">Задача</h2>
+    <select id="task" ${running ? "disabled" : ""}>${taskOptions(T.task)}</select>
+    <h2>Настройка</h2>${settings}
+    <div style="margin-top:12px">${musicLine}</div>
+    <div class="muted small" style="margin-top:10px">Сегодня: ${D ? D.stats.today_rounds : 0} отрезков, ${D ? D.stats.today_minutes : 0} мин.</div>
+  </div>`;
+}
+
+function bindTimer() {
+  document.querySelectorAll("[data-tech]").forEach((b) => b.onclick = () => { T.tech = b.dataset.tech; store.set("tech", T.tech); render(); });
+  document.querySelectorAll("[data-preset]").forEach((b) => b.onclick = () => { T.preset5217 = b.dataset.preset; store.set("preset5217", T.preset5217); render(); });
+  const on = (id, ev, fn) => { const el = $("#" + id); if (el) el[ev] = fn; };
+  on("work", "onchange", (e) => { T.work = Math.max(5, Math.min(120, +e.target.value || 25)); store.set("work", T.work); render(); });
+  on("ratio", "onchange", (e) => { T.ratio = +e.target.value; store.set("ratio", T.ratio); render(); });
+  on("restCustom", "onchange", (e) => { T.restCustom = Math.max(1, Math.min(60, +e.target.value || 5)); store.set("restCustom", T.restCustom); render(); });
+  on("box", "onchange", (e) => { T.box = Math.max(10, Math.min(240, +e.target.value || 50)); render(); });
+  on("task", "onchange", (e) => { T.task = e.target.value; render(); });
+  on("music", "onchange", (e) => { T.music = e.target.checked; store.set("music", T.music); if (!T.music) api("music", { action: "pause" }).catch(() => {}); else if (T.phase === "work") music("play"); });
+  on("start", "onclick", start);
+  on("pause", "onclick", pause);
+  on("stop", "onclick", () => stop(false));
+  on("tired", "onclick", finishWork);
+  on("skip", "onclick", finishRest);
+  on("done", "onclick", () => closeTask(T.task));
+}
+
+async function closeTask(id) {
+  try { await api("done", { id }); } catch (e) { toast(e.message); return; }
+  toast("✅ Закрыла: " + taskTitle(id));
+  if (T.phase !== "idle") stop(true);
+  await load();
+  if (T.task === id) T.task = "";
+  render();
+}
+function play(id, minutes, tech) {
+  T.task = id;
+  if (tech === "timebox") { T.tech = "timebox"; T.box = minutes || 50; }
+  else if (tech === "5217") T.tech = "5217";
+  else if (tech) T.tech = tech === "frog" ? "pomodoro" : tech in TECHS ? tech : T.tech;
+  if (T.phase !== "idle") stop(true);
+  setTab("timer");
+}
+
+// ---------- план дня (блоки времени) ----------
+function viewPlan() {
+  const rows = D.plan.map((b) => `<div class="item ${b.end <= D.now ? "" : "soon"}"><div class="t"><b>${esc(b.start)}–${esc(b.end)}</b> ${b.frog ? "🐸" : "🎯"} ${esc(b.title)}
+      <div class="w">${esc(b.minutes)} мин · ${esc({ pomodoro: "помодоро", "5217": "52/17", frog: "лягушка", timebox: "блок" }[b.technique] || "")}</div></div>
+      <button data-play="${esc(b.task)}" data-min="${esc(b.minutes)}" data-tech="${esc(b.technique)}">▶</button>
+      <button data-box="${esc(b.task)}" data-min="${esc(b.minutes)}" title="Строго по времени блока">🧱</button></div>`).join("");
+  return `<div class="card"><h2 style="margin-top:0">Задачи в свободных окнах — сегодня</h2>
+    ${rows ? `<div class="list">${rows}</div>` : '<div class="muted">Плана на сегодня нет — нажми «Разложить».</div>'}
+    <div class="muted small" style="margin-top:8px">▶ — таймер с техникой блока, 🧱 — строго по времени: кончилось — стоп и следующий.</div>
+    <div class="row" style="margin-top:12px"><button class="primary" id="replan">🔄 Разложить сегодня</button><button id="replanT">Спланировать завтра</button></div></div>
+    <div class="card muted small">Каждое утро в 7:30 бот сам вставляет задачи в свободные окна: смотрит «Моё расписание» и общее расписание,
+    берёт горящие и важные, лягушку ставит первой и оставляет четверть свободного времени. Айви Ли, 1-3-5 и матрица меняют выбор.
+    Время — /autoplan 8:00, выключить — /autoplan выкл.</div>`;
+}
+function bindPlan() {
+  document.querySelectorAll("[data-play]").forEach((b) => b.onclick = () => play(b.dataset.play, +b.dataset.min, b.dataset.tech));
+  document.querySelectorAll("[data-box]").forEach((b) => b.onclick = () => play(b.dataset.box, +b.dataset.min, "timebox"));
+  const replan = async (tomorrow) => {
+    toast("🧠 Раскладываю…", 8000);
+    try { const j = await api("replan", { tomorrow }); toast(tomorrow ? "Завтра спланировано" : "Готово", 3000); if (!tomorrow) D.plan = j.plan; if (tomorrow) banner("Завтра 🗓", j.text.split("\n").slice(2).join("\n")); render(); }
+    catch (e) { toast(e.message, 4000); }
+  };
+  $("#replan").onclick = () => replan(false);
+  $("#replanT").onclick = () => replan(true);
+}
+
+// ---------- матрица Эйзенхауэра ----------
+const QUADS = [[1, "🔥 Важно и срочно", "сделать сейчас"], [2, "🌱 Важно, не срочно", "запланировать"], [3, "⚡ Срочно, не важно", "сделать быстро или попросить"], [4, "🗑 Не важно, не срочно", "удалить или «потом»"]];
+let picked = null;
+function viewMatrix() {
+  const m = D.matrix || {};
+  const chip = (t, q) => `<div class="chip ${picked === t.id ? "sel" : ""}" data-chip="${esc(t.id)}"><span>${esc(t.title)}</span>
+      ${q === 1 || q === 2 ? `<button data-play="${esc(t.id)}">▶</button>` : ""}${q === 4 ? `<button data-close="${esc(t.id)}">✓</button>` : ""}</div>`;
+  const loose = D.tasks.filter((t) => !m[t.id]);
+  return `<div class="card"><div class="row"><div class="grow muted small">Нажми задачу, потом квадрат — переложится. Автоплан не ставит в день «не важное и не срочное», а «важное и срочное» — первым.</div>
+    <button class="primary" id="mAi">🤖 Разложить ИИ</button></div></div>
+    ${loose.length ? `<div class="card"><h2 style="margin-top:0">Не разложено</h2>${loose.map((t) => chip(t, 0)).join("")}</div>` : ""}
+    <div class="matrix">${QUADS.map(([q, name, hint]) => `<div class="quad ${picked ? "target" : ""}" data-quad="${q}"><h3>${name}</h3><div class="hint">${hint}</div>
+      ${D.tasks.filter((t) => m[t.id] === q).map((t) => chip(t, q)).join("")}</div>`).join("")}</div>`;
+}
+function bindMatrix() {
+  document.querySelectorAll("[data-chip]").forEach((el) => el.onclick = (e) => { if (e.target.tagName === "BUTTON") return; e.stopPropagation(); picked = picked === el.dataset.chip ? null : el.dataset.chip; render(); });
+  document.querySelectorAll("[data-quad]").forEach((el) => el.onclick = async () => {
+    if (!picked) return;
+    D.matrix = { ...D.matrix, [picked]: +el.dataset.quad }; picked = null; render();
+    try { await api("matrix", { map: D.matrix }); } catch (e) { toast(e.message); }
+  });
+  document.querySelectorAll("[data-play]").forEach((b) => b.onclick = () => play(b.dataset.play, 25, "pomodoro"));
+  document.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => closeTask(b.dataset.close));
+  $("#mAi").onclick = async () => { toast("🤖 Раскладываю…", 8000); try { D.matrix = (await api("matrix_ai", {})).map; toast("Готово — поправь, если что"); render(); } catch (e) { toast(e.message, 4000); } };
+}
+
+// ---------- лягушка ----------
+function viewFrog() {
+  const frog = D.frog && taskTitle(D.frog);
+  return `<div class="card"><h2 style="margin-top:0">🐸 Лягушка дня</h2>
+    <div class="muted small">Самое неприятное из важного — первым делом, пока свежая голова. Остальное после этого кажется лёгким.</div>
+    ${frog ? `<div class="big">${esc(frog)}</div><div class="row"><button class="primary" data-play="${esc(D.frog)}">▶ Съесть: 25 минут</button>${taskById(D.frog) ? `<button class="ghost" data-close="${esc(D.frog)}">✓ Съедена</button>` : ""}</div>`
+      : '<div class="big muted">Лягушка не выбрана</div>'}</div>
+    <div class="card"><h2 style="margin-top:0">Выбрать другую</h2><div class="list">${D.tasks.map((t) =>
+      `<div class="item ${esc(t.urgency)} ${t.id === D.frog ? "sel" : ""}"><div class="t">${esc(t.title)}<div class="w">${esc(t.when || "без срока")}</div></div><button data-frog="${esc(t.id)}">🐸</button></div>`).join("")}</div>
+    <div class="muted small" style="margin-top:8px">Утренний автоплан ставит лягушку первым блоком дня.</div></div>`;
+}
+function bindFrog() {
+  document.querySelectorAll("[data-play]").forEach((b) => b.onclick = () => play(b.dataset.play, 25, "pomodoro"));
+  document.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => closeTask(b.dataset.close));
+  document.querySelectorAll("[data-frog]").forEach((b) => b.onclick = async () => { D.frog = b.dataset.frog; render(); try { await api("frog", { id: D.frog }); toast("🐸 Лягушка выбрана"); } catch (e) { toast(e.message); } });
+}
+
+// ---------- Айви Ли ----------
+let ivyDraft = null;
+function viewIvy() {
+  const saved = D.ivy || [];
+  const draft = ivyDraft || [];
+  const current = saved.find((id) => taskById(id));
+  const today = D.ivy_date === D.today;
+  return `${saved.length ? `<div class="card"><h2 style="margin-top:0">📝 ${today ? "Сегодня" : "Завтра"} — по порядку</h2>
+      ${current && today ? `<div class="muted small">Сейчас только эта, пока не закроешь:</div><div class="big">${esc(taskTitle(current))}</div>
+        <div class="row" style="margin-bottom:12px"><button class="primary" data-play="${esc(current)}">▶ Начать</button><button class="ghost" data-close="${esc(current)}">✓ Сделано</button></div>` : today ? '<div class="big">Все 6 сделаны 🎉</div>' : ""}
+      <div class="list">${saved.map((id, i) => `<div class="item" style="${taskById(id) ? "" : "opacity:.45;text-decoration:line-through"}"><span class="num-badge">${i + 1}</span><div class="t">${esc(taskTitle(id) || "закрыта")}</div></div>`).join("")}</div></div>` : ""}
+    <div class="card"><h2 style="margin-top:0">Новый список</h2>
+      <div class="muted small">Вечером выбери до 6 задач на завтра и расставь по важности: нажимай по порядку. Утром делаешь строго сверху вниз — следующая только после предыдущей. Автоплан берёт этот порядок.</div>
+      <div class="list" style="margin-top:10px">${D.tasks.map((t) => { const n = draft.indexOf(t.id); return `<div class="item ${esc(t.urgency)} ${n >= 0 ? "sel" : ""}" data-ivy="${esc(t.id)}">${n >= 0 ? `<span class="num-badge">${n + 1}</span>` : ""}<div class="t">${esc(t.title)}<div class="w">${esc(t.when || "без срока")}</div></div></div>`; }).join("")}</div>
+      <div class="row" style="margin-top:12px"><button class="primary" id="ivyT" ${draft.length ? "" : "disabled"}>Сохранить на завтра</button><button id="ivyD" ${draft.length ? "" : "disabled"}>на сегодня</button><button class="ghost" id="ivyX">Сбросить</button></div></div>`;
+}
+function bindIvy() {
+  document.querySelectorAll("[data-ivy]").forEach((el) => el.onclick = () => {
+    ivyDraft = ivyDraft || []; const id = el.dataset.ivy, n = ivyDraft.indexOf(id);
+    if (n >= 0) ivyDraft.splice(n, 1); else if (ivyDraft.length < 6) ivyDraft.push(id); else toast("Не больше 6 — в этом весь метод");
+    render();
+  });
+  document.querySelectorAll("[data-play]").forEach((b) => b.onclick = () => play(b.dataset.play, 25, "pomodoro"));
+  document.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => closeTask(b.dataset.close));
+  const save = async (tomorrow) => { try { const j = await api("ivy", { ids: ivyDraft, tomorrow }); D.ivy = ivyDraft; D.ivy_date = j.date; ivyDraft = null; toast("📝 Список сохранён"); render(); } catch (e) { toast(e.message); } };
+  $("#ivyT").onclick = () => save(true);
+  $("#ivyD").onclick = () => save(false);
+  $("#ivyX").onclick = () => { ivyDraft = null; render(); };
+}
+
+// ---------- 1-3-5 ----------
+let ott = null;
+const OTT = [["big", "1 большая", 1, 90], ["mid", "3 средних", 3, 45], ["small", "5 мелких", 5, 15]];
+function viewOtt() {
+  ott = ott || { big: [...(D.ott.big || [])], mid: [...(D.ott.mid || [])], small: [...(D.ott.small || [])] };
+  const where = (id) => OTT.find(([k]) => ott[k].includes(id));
+  return `<div class="card"><div class="muted small">План дня: одна большая задача, три средних, пять мелких. Нажимай задачу: большая → средняя → мелкая → убрать. Автоплан разложит их по окнам.</div></div>
+    ${OTT.map(([k, name, , min]) => `<div class="card"><h2 style="margin-top:0">${name} · ~${min} мин</h2>${ott[k].length ? `<div class="list">${ott[k].map((id) =>
+      `<div class="item"><div class="t">${esc(taskTitle(id))}</div>${taskById(id) ? `<button data-play="${esc(id)}" data-min="${min}">▶</button><button class="ghost" data-close="${esc(id)}">✓</button>` : ""}</div>`).join("")}</div>` : '<div class="muted small">пусто</div>'}</div>`).join("")}
+    <div class="card"><h2 style="margin-top:0">Все задачи</h2><div class="list">${D.tasks.map((t) => { const w = where(t.id);
+      return `<div class="item ${esc(t.urgency)} ${w ? "sel" : ""}" data-ott="${esc(t.id)}"><div class="t">${esc(t.title)}<div class="w">${w ? w[1] : esc(t.when || "без срока")}</div></div></div>`; }).join("")}</div>
+      <div class="row" style="margin-top:12px"><button class="primary" id="ottSave">Сохранить на сегодня</button></div></div>`;
+}
+function bindOtt() {
+  document.querySelectorAll("[data-ott]").forEach((el) => el.onclick = () => {
+    const id = el.dataset.ott, k = OTT.findIndex(([key]) => ott[key].includes(id));
+    if (k >= 0) ott[OTT[k][0]] = ott[OTT[k][0]].filter((x) => x !== id);
+    for (let j = k + 1; j < OTT.length; j++) { const [key, , limit] = OTT[j]; if (ott[key].length < limit) { ott[key].push(id); break; } }
+    render();
+  });
+  document.querySelectorAll("[data-play]").forEach((b) => b.onclick = () => play(b.dataset.play, +b.dataset.min, +b.dataset.min >= 45 ? "timebox" : "pomodoro"));
+  document.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => closeTask(b.dataset.close));
+  $("#ottSave").onclick = async () => { try { await api("ott", ott); D.ott = { ...ott, date: D.today }; toast("1-3-5 сохранено — /autoplan разложит по окнам"); } catch (e) { toast(e.message); } };
+}
+
+// ---------- каркас ----------
+const VIEWS = { timer: [viewTimer, bindTimer], plan: [viewPlan, bindPlan], matrix: [viewMatrix, bindMatrix], frog: [viewFrog, bindFrog], ivy: [viewIvy, bindIvy], ott: [viewOtt, bindOtt] };
+function setTab(name) { tab = name in VIEWS ? name : "timer"; store.set("tab", tab); render(); window.scrollTo(0, 0); }
+function render() {
+  $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}">${l}</button>`).join("");
+  document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => setTab(b.dataset.tab));
+  if (!D) return;
+  const [view, bind] = VIEWS[tab] || VIEWS.timer;
+  $("#view").innerHTML = view();
+  bind();
+  paintClock();
+}
+render();
+load();
+</script>
+</body>
+</html>

@@ -109,9 +109,17 @@ def _item(i: dict, kind: str) -> dict:
             "link": i.get("link") or "", "once": bool(i.get("date")), "icon": icon(i["title"], kind)}  # fmt: skip
 
 
-async def day_items(uid: int, day: date) -> list[dict]:
-    """Занятия «Моего расписания» и события общего расписания за день, по времени."""
+async def day_items(uid: int, day: date, with_plan: bool = True) -> list[dict]:
+    """Занятия «Моего расписания», события общего расписания и задачи автоплана (kind "focus") за день, по времени."""
     items = []
+    if with_plan:
+        from . import focus  # focus сам берёт отсюда занятость дня — импорт здесь, чтобы не было круга
+
+        for b in await focus.day_plan(uid, day):
+            items.append({"start": b["start"], "end": b["end"], "title": b["title"], "kind": "focus", "online": False,
+                          "teacher": "🐸 лягушка" if b.get("frog") else focus.TECH_NAMES.get(b["technique"], ""), "link": "",
+                          "once": True, "icon": "frog" if b.get("frog") else "focus", "task": b["task"],
+                          "minutes": b["minutes"], "technique": b["technique"]})  # fmt: skip
     tt = await timetable.load_cached(uid)
     if tt:
         for i in timetable.for_day(tt, day):
@@ -281,7 +289,9 @@ def routes(bot: Bot) -> list:
         except ValueError:
             day = None
         try:
-            return reply(await view(uid, day))
+            from . import focus
+
+            return reply({**await view(uid, day), "focus": focus.page_url({"k": request.match_info["secret"]})})
         except Exception as e:
             log.exception("widget day failed")
             return reply({"error": str(e)[:300]}, 500)

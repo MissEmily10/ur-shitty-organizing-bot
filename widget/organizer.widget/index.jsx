@@ -142,6 +142,8 @@ const ICON_PATHS = {
   lock: `<svg class="lucide lucide-lock" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <rect width="18" height="11" x="3" y="11" rx="2" ry="2" /> <path d="M7 11V7a5 5 0 0 1 10 0v4" />`,
   free: `<svg class="lucide lucide-coffee" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M10 2v2" /> <path d="M14 2v2" /> <path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1" /> <path d="M6 2v2" />`,
   lesson: `<svg class="lucide lucide-graduation-cap" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z" /> <path d="M22 10v6" /> <path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5" />`,
+  focus: `<svg class="lucide lucide-target" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="12" r="10" /> <circle cx="12" cy="12" r="6" /> <circle cx="12" cy="12" r="2" />`,
+  frog: `<svg class="lucide lucide-flame" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" />`,
   clock: `<svg class="lucide lucide-clock" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="12" r="10" /> <polyline points="12 6 12 12 16 14" />`,
 };
 
@@ -260,6 +262,13 @@ const shift = (dispatch, data, days) => {
 
 const openLink = (link) => {
   if (/^https:\/\/[^\s'"]+$/.test(link)) run(`open '${link}'`);
+};
+
+// ⏱ страница техник (таймер, план дня, матрица…) в браузере; секрет — в #хвосте адреса, бот его присылает в data.focus
+const openFocus = (data, item) => {
+  if (!data || !data.focus) return;
+  const extra = item ? `&task=${item.task || item.id}${item.minutes ? `&min=${item.minutes}&tech=${item.technique}` : ""}` : "&tab=plan";
+  openLink(data.focus + extra);
 };
 
 // ---------- оформление: палитра «Моего расписания» из Figma ----------
@@ -496,12 +505,13 @@ const Day = ({ data, dispatch, colors }) => {
         <div className="time">{item.start || "весь день"}</div>
         {/* тёмная плашка с цветной полоской слева (цвет — тип занятия под оттенок обоев), идущее сейчас — оранжевое */}
         <div className="box" style={{ background: current ? "rgba(242, 153, 74, 0.14)" : "var(--pill)", border: "none",
-                                      borderLeft: `3px solid ${current ? ACCENT : border}`, borderRadius: 8, color: "var(--text)",
+                                      borderLeft: `3px ${item.kind === "focus" ? "dashed" : "solid"} ${current || item.kind === "focus" ? ACCENT : border}`, borderRadius: 8, color: "var(--text)",
                                       "--box-muted": "var(--muted)", "--box-border": current ? ACCENT : border }}>
           {current && <span className="badge" style={{ color: ACCENT }}>сейчас</span>}
           {k === nextIndex && !current && <span className="badge" style={{ color: muted }}>дальше</span>}
           {item.link && <span className="join" onClick={() => openLink(item.link)}>войти</span>}
-          <div className="title">{item.title}</div>
+          {item.kind === "focus" && <span className="join" title="Таймер по технике" onClick={() => openFocus(data, item)}>▶ начать</span>}
+          <div className="title">{item.kind === "focus" && <Icon name={item.icon} size={12} stroke={2.4} />} {item.title}</div>
           {meta && <div className="meta">{meta}</div>}
         </div>
       </div>
@@ -510,7 +520,7 @@ const Day = ({ data, dispatch, colors }) => {
   return out.length ? out : <div className={note}>Свободный день 🌿</div>;
 };
 
-const Plans = ({ plans, all, dispatch }) => {
+const Plans = ({ plans, all, dispatch, data }) => {
   const shown = all ? plans : plans.slice(0, 12);
   return (
     <div>
@@ -528,6 +538,7 @@ const Plans = ({ plans, all, dispatch }) => {
               <div className="t">
                 {p.title} <span style={{ color, fontSize: 10, fontWeight: 700, textTransform: "uppercase" }}>{label}</span>
                 <span className="later" title="Срок — завтра" onClick={() => later(dispatch, p.id)}>⏰ завтра</span>
+                <span className="later" style={{ right: 66 }} title="Таймер по технике" onClick={() => openFocus(data, p.steps[0] || p)}>▶</span>
               </div>
               <div className="w">{[p.when && `до ${p.when}`, p.where].filter(Boolean).join(" · ")}</div>
               {p.steps.map((s) => (
@@ -706,7 +717,7 @@ const hero = css`
 
 const timeOf = (i) => (i.end ? `${i.start} – ${i.end}` : i.start);
 
-const Hero = ({ next }) => {
+const Hero = ({ next, data }) => {
   if (!next) return <div className={note}>Впереди свободная неделя 🌿</div>;
   const { item } = next;
   return (
@@ -723,6 +734,7 @@ const Hero = ({ next }) => {
         <div className="time">
           {timeOf(item)}
           {item.link && <span className="join" onClick={() => openLink(item.link)}>войти</span>}
+          {item.kind === "focus" && <span className="join" onClick={() => openFocus(data, item)}>▶ начать</span>}
         </div>
         <div className="when">{next.when}</div>
         <div className="dots">
@@ -753,7 +765,7 @@ export const render = ({ data, error, busy, allPlans, tint, tintError, offset },
     <style>{"@import url('https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&family=PT+Sans:wght@400;700&display=swap');"}</style>
     <div className={card} style={{ position: "relative" }}>
       <div className={handle} title="Потяни, чтобы передвинуть виджет" onMouseDown={(e) => startMove(e, offset, dispatch)} />
-      <div className="hero">{data ? <Hero next={data.next} /> : <div className={note}>Загружаю…</div>}</div>
+      <div className="hero">{data ? <Hero next={data.next} data={data} /> : <div className={note}>Загружаю…</div>}</div>
       <section>
         <div className={head}>
           <button className={btn} onClick={() => data && shift(dispatch, data, -1)}>‹</button>
@@ -783,9 +795,10 @@ export const render = ({ data, error, busy, allPlans, tint, tintError, offset },
         <div className={head}>
           <h1>Plans</h1>
           {data && <small>{data.plans.length}</small>}
+          <button className={btn} title="Техники: таймер, план дня, матрица" onClick={() => openFocus(data)}>⏱</button>
           <button className={btn} title="Новая заметка" onClick={() => addNote(dispatch)}>＋</button>
         </div>
-        {data ? <Plans plans={data.plans} all={allPlans} dispatch={dispatch} /> : null}
+        {data ? <Plans plans={data.plans} all={allPlans} dispatch={dispatch} data={data} /> : null}
         {(busy || error) && <div className={note}>{busy || error}</div>}
         {tintError && <div className={note}>🎨 Цвет под обои: {tintError}</div>}
       </section>

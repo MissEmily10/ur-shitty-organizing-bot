@@ -858,3 +858,61 @@ async def revise_note(title: str, body: str, comment: str, today: str, kids: lis
         except (TypeError, ValueError):
             continue
     return {"title": new_title, "text": str(raw.get("text") or "").strip()[:3000], "close": sorted(set(close))}
+
+
+# ---------- ⏱ техники самоорганизации: автоплан дня и матрица Эйзенхауэра ----------
+
+PLAN_PROMPT = """Ты помогаешь школьнице-дизайнеру спланировать день {day}. Вот её открытые задачи (номер. название | срок | важность):
+{tasks}
+
+Свободные окна в этот день: {windows} (всего {free} минут).
+
+Выбери задачи, которые стоит сделать в этот день, и оцени, сколько минут нужно на каждую сегодня (от 25 до 120; большую
+задачу можно делать частями — дай время на одну часть). В первую очередь — горящие и со сроком скоро, затем важное.
+Не набивай день до отказа: оставь около четверти свободного времени. Отметь «лягушку» — самую неприятную или
+откладываемую из важных: она пойдёт первой.
+Ответь только JSON: {{"plan": [{{"n": номер, "minutes": число}}, …], "frog": номер}} — в порядке, в котором делать."""
+
+
+async def plan_day(day: str, tasks: list[tuple[str, str, str]], windows: list[str], free: int) -> dict:
+    """Какие задачи в этот день и по сколько минут: {"plan": [(индекс с 0, минуты)], "frog": индекс | None}.
+    Ответ модели проверяется: номера в пределах списка, без повторов, минуты 25–120."""
+    lines = "\n".join(f"{i}. {t} | {w or 'без срока'} | {u}" for i, (t, w, u) in enumerate(tasks, 1))
+    raw = _json_object(await _complete(PLAN_PROMPT.format(day=day, tasks=lines, windows=", ".join(windows), free=free), 800))
+    plan, seen = [], set()
+    for x in raw.get("plan") or []:
+        try:
+            n, minutes = int(x["n"]), int(x.get("minutes") or 50)
+        except (TypeError, ValueError, KeyError):
+            continue
+        if 1 <= n <= len(tasks) and n not in seen:
+            seen.add(n)
+            plan.append((n - 1, max(25, min(120, minutes))))
+    try:
+        frog = int(raw.get("frog")) - 1
+    except (TypeError, ValueError):
+        frog = None
+    return {"plan": plan, "frog": frog if frog is not None and 0 <= frog < len(tasks) else None}
+
+
+MATRIX_PROMPT = """Разложи задачи по матрице Эйзенхауэра. Сегодня {today}.
+1 — важно и срочно, 2 — важно, но не срочно, 3 — срочно, но не важно, 4 — не срочно и не важно.
+Задачи (номер. название | срок):
+{tasks}
+Ответь только JSON: {{"1": [номера], "2": [номера], "3": [номера], "4": [номера]}} — каждая задача ровно в одном месте."""
+
+
+async def eisenhower(today: str, tasks: list[tuple[str, str]]) -> dict[int, int]:
+    """{индекс задачи с 0: квадрант 1–4}; чего модель не разложила — во 2-й квадрант."""
+    lines = "\n".join(f"{i}. {t} | {w or 'без срока'}" for i, (t, w) in enumerate(tasks, 1))
+    raw = _json_object(await _complete(MATRIX_PROMPT.format(today=today, tasks=lines), 600))
+    out: dict[int, int] = {}
+    for q in ("1", "2", "3", "4"):
+        for n in raw.get(q) or []:
+            try:
+                k = int(n) - 1
+            except (TypeError, ValueError):
+                continue
+            if 0 <= k < len(tasks) and k not in out:
+                out[k] = int(q)
+    return {k: out.get(k, 2) for k in range(len(tasks))}

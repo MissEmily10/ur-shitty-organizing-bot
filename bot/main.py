@@ -11,7 +11,7 @@ from html import escape
 
 from telegram import InlineKeyboardButton as Btn
 from aiohttp import web
-from telegram import BotCommandScopeChat, ForceReply, InlineKeyboardMarkup, InputMediaPhoto, Message, Update
+from telegram import BotCommandScopeChat, ForceReply, InlineKeyboardMarkup, InputMediaPhoto, Message, Update, WebAppInfo
 from telegram.constants import ChatType, ParseMode
 from telegram.error import BadRequest
 from telegram.ext import (
@@ -25,7 +25,7 @@ from telegram.ext import (
     filters,
 )
 
-from . import ai, banners, changes, documents, notes_reset, notion, paper, pdf, schedule, scheduler, studio, styles, team, timetable, weekly, whenparse, widget
+from . import ai, banners, changes, documents, focus, notes_reset, notion, paper, pdf, schedule, scheduler, studio, styles, team, timetable, weekly, whenparse, widget
 from . import config as c
 from .markdown import chunks as _chunks, tg_html, to_blocks
 
@@ -2799,6 +2799,102 @@ async def widget_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     )  # fmt: skip
 
 
+# ---------- ⏱ техники самоорганизации и автоплан (bot/focus.py) ----------
+# ap:redo:<дата> — переставить задачи автоплана заново
+
+FOCUS_TEXT = (
+    "⏱ Техники — страница с таймером, твоей задачей и музыкой из Spotify. Когда отрезок кончается — звук и «Перерыв 🌿» / «За работу 🔥».\n\n"
+    "🍅 Помодоро — сама выбираешь длительность и соотношение работы и отдыха\n"
+    "⏳ 52/17 — 52 минуты работы и 17 отдыха (или 112/26)\n"
+    "🌊 Поток — работаешь, пока идёт; отдых считается сам\n"
+    "🧱 Блоки времени — задачи сами встают в свободные окна расписания (/autoplan)\n"
+    "🎯 Матрица — важно/срочно, ИИ раскладывает сам\n"
+    "🐸 Лягушка · 📝 Айви Ли · 1-3-5 — на той же странице"
+)
+
+
+def _focus_markup() -> InlineKeyboardMarkup:
+    tab = lambda t: WebAppInfo(focus.page_url({"tab": t}))  # noqa: E731
+    return InlineKeyboardMarkup([
+        [Btn("⏱ Таймер", web_app=tab("timer")), Btn("🗓 План дня", web_app=tab("plan"))],
+        [Btn("🎯 Матрица", web_app=tab("matrix")), Btn("🐸 Лягушка", web_app=tab("frog"))],
+        [Btn("📝 Айви Ли", web_app=tab("ivy")), Btn("1-3-5", web_app=tab("ott"))],
+    ])  # fmt: skip
+
+
+async def focus_cmd(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_owner(update.effective_user.id):
+        await update.message.reply_text("Техники пока только у владелицы бота.")
+        return
+    await update.message.reply_text(FOCUS_TEXT, reply_markup=_focus_markup())
+
+
+async def autoplan_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    """/autoplan — разложить задачи по окнам сегодня; «завтра»; «8:30» — время утреннего автоплана; «выкл»."""
+    uid = update.effective_user.id
+    if not is_owner(uid):
+        await update.message.reply_text("Автоплан пока только у владелицы бота.")
+        return
+    arg = " ".join(ctx.args or []).strip().lower()
+    if arg in ("выкл", "off", "нет", "стоп"):
+        await scheduler.update_settings(uid, autoplan="")
+        await update.message.reply_text("🧠 Утренний автоплан выключен. Включить: /autoplan 7:30")
+        return
+    if at := scheduler.parse_time(arg):
+        await scheduler.update_settings(uid, autoplan=at)
+        await update.message.reply_text(f"🧠 Каждое утро в {at} буду сама вставлять задачи в свободные окна дня.")
+        return
+    now = scheduler.local_now(await scheduler.get_settings(uid))
+    day = now.date() + timedelta(days=1) if arg.startswith("завтр") else now.date()
+    wait = await update.message.reply_text("🧠 Смотрю окна и задачи…")
+    plan = await focus.make_plan(uid, day, now)
+    await wait.edit_text(focus.plan_text(plan, day, now.date()), reply_markup=focus.plan_markup(day, plan["blocks"]) if plan["blocks"] else None)
+
+
+async def on_autoplan_button(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
+    q = update.callback_query
+    if not is_owner(q.from_user.id):
+        await q.answer()
+        return
+    day = date.fromisoformat(q.data.split(":")[2])
+    await q.answer("Переставляю…")
+    now = scheduler.local_now(await scheduler.get_settings(q.from_user.id))
+    plan = await focus.make_plan(q.from_user.id, day, now)
+    await q.edit_message_text(focus.plan_text(plan, day, now.date()), reply_markup=focus.plan_markup(day, plan["blocks"]) if plan["blocks"] else None)
+
+
+async def spotify_cmd(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
+    """🎵 Подключить Spotify: таймер включает её плейлист на работе и ставит на паузу на перерыве (нужен Premium)."""
+    if not is_owner(update.effective_user.id):
+        return
+    if not focus.spotify_ready():
+        await update.message.reply_text(
+            "🎵 Чтобы таймер управлял твоим Spotify, один раз нужно приложение Spotify (бесплатно, 5 минут):\n\n"
+            "1. developer.spotify.com/dashboard → войти своим Spotify → «Create app».\n"
+            "2. Название любое, Redirect URI — вставь:\n" + focus.redirect_uri() + "\n"
+            "3. Галочка «Web API» → Save → Settings: там Client ID и Client secret.\n"
+            "4. Render → твой сервис → Environment → добавь SPOTIFY_CLIENT_ID и SPOTIFY_CLIENT_SECRET (в чат не присылай!).\n"
+            "5. После деплоя снова /spotify.\n\nНужен Spotify Premium: без него Spotify не даёт управлять музыкой."
+        )  # fmt: skip
+        return
+    await update.message.reply_text(
+        "🎵 Нажми и разреши доступ в Spotify. Ссылка одноразовая, действует 15 минут.",
+        reply_markup=InlineKeyboardMarkup([[Btn("🎵 Подключить Spotify", url=await focus.login_link())]]),
+    )
+
+
+async def playlist_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_owner(update.effective_user.id):
+        return
+    uri = focus.playlist_uri(" ".join(ctx.args or []))
+    if not uri:
+        await update.message.reply_text("Пришли так: /playlist https://open.spotify.com/playlist/… (Spotify → плейлист → «Поделиться» → «Скопировать ссылку»).")
+        return
+    await notion.set_value("spotify:playlist", uri)
+    await update.message.reply_text("🎵 Плейлист запомнила: на работе таймер включает его, на перерыве — пауза." +
+                                    ("" if await notion.get_value("spotify:refresh") else "\nОсталось подключить Spotify: /spotify"))
+
+
 async def cards_cmd(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
     await _send_cards(update.message, update.effective_user.id)
 
@@ -5130,6 +5226,9 @@ OWNER_EXTRA = [
     ("teamproject", "Командный проект"),
     ("timetable", "Моё расписание уроков"),
     ("widget", "Виджет на рабочий стол Mac"),
+    ("focus", "Техники: таймер, матрица, лягушка"),
+    ("autoplan", "Задачи в свободные окна дня"),
+    ("spotify", "Музыка для таймера"),
     ("banners", "Картинки разделов"),
 ]
 
@@ -5160,6 +5259,10 @@ async def set_commands(app: Application) -> None:
         log.info("timetable changes: %s", extra)
         if extra and not seeded.startswith("загружено"):
             await app.bot.send_message(c.OWNER_ID, "🎒 Внесла в твоё расписание:\n\n" + "\n".join(extra))
+        if not await notion.get_value("seed:autoplan:1"):
+            # владелица попросила: ИИ сам вставляет задачи в свободные окна — каждое утро
+            await scheduler.update_settings(c.OWNER_ID, autoplan=focus.AUTOPLAN_AT)
+            await notion.set_value("seed:autoplan:1", focus.AUTOPLAN_AT)
         reset = await notes_reset.run(app.bot, c.OWNER_ID)
         if reset:
             await app.bot.send_message(c.OWNER_ID, reset)
@@ -5247,6 +5350,7 @@ async def serve(app: Application) -> None:
             web.post("/remind/{secret}", tick_hook),
             web.get("/", health),
             *widget.routes(app.bot),  # 🖥 виджет на рабочем столе Mac (bot/widget.py)
+            *focus.routes(app.bot),  # ⏱ страница техник, автоплан, Spotify (bot/focus.py)
         ]
     )
     runner = web.AppRunner(server)
@@ -5357,6 +5461,11 @@ def build_app(webhook: bool) -> Application:
     app.add_handler(CommandHandler("printnotes", print_cmd, filters=member))
     app.add_handler(CommandHandler("cards", cards_cmd, filters=member))
     app.add_handler(CommandHandler("widget", widget_cmd, filters=member))
+    app.add_handler(CommandHandler("focus", focus_cmd, filters=member))
+    app.add_handler(CommandHandler("autoplan", autoplan_cmd, filters=member))
+    app.add_handler(CallbackQueryHandler(on_autoplan_button, pattern=r"^ap:"))
+    app.add_handler(CommandHandler("spotify", spotify_cmd, filters=member))
+    app.add_handler(CommandHandler("playlist", playlist_cmd, filters=member))
     app.add_handler(CommandHandler("crossed", crossed_cmd, filters=member))
     app.add_handler(CommandHandler("timetable", timetable_cmd, filters=owner))
     app.add_handler(CallbackQueryHandler(on_timetable_button, pattern=r"^(tt|td2):"))

@@ -2,7 +2,7 @@
 // Как поставить: открой Scriptable → «＋» → вставь весь этот текст → назови «Мой день» → на экране «Домой»
 // добавь виджет Scriptable (лучше большой) → удерживай его → «Изменить виджет» → Script: «Мой день».
 // Большой — сверху «Следующий урок» и «Дальше», снизу планы; средний — только верх; маленький — следующий урок.
-// Нажатие открывает бота в Telegram, занятие со ссылкой — вход. Адрес бота ниже секретный: не пересылай этот текст.
+// Нажатие открывает бота в Telegram, занятие со ссылкой — вход, план или задача из автоплана — таймер по технике. Адрес бота ниже секретный: не пересылай этот текст.
 //
 // Оформление — тёмная карточка с оранжевым акцентом. Без сплошных заливок под текстом: в оттенённом и прозрачном
 // режимах экрана «Домой» iOS красит всё в один цвет, и текст на залитых плашках пропадает — поэтому рамки, а не заливки.
@@ -20,6 +20,7 @@ const SYMBOLS = {
   run: "figure.run", dance: "music.note", pen: "pencil", book: "book", globe: "globe.europe.africa",
   lang: "character.bubble", math: "function", chem: "flask", phys: "atom", bio: "leaf", hist: "building.columns",
   cs: "desktopcomputer", people: "person.2", lock: "lock", free: "cup.and.saucer", lesson: "graduationcap", clock: "clock",
+  focus: "target", frog: "flame",
 };
 
 async function load() {
@@ -49,6 +50,9 @@ function icon(stack, key, size, color) {
 }
 
 const timeOf = (i) => (i.end ? `${i.start} – ${i.end}` : i.start);
+// ⏱ страница техник (таймер по задаче); секрет — в #хвосте адреса, бот присылает его в data.focus
+let FOCUS = "";
+const focusUrl = (task, x) => FOCUS && `${FOCUS}&task=${task}${x && x.minutes ? `&min=${x.minutes}&tech=${x.technique}` : ""}`;
 
 // «Следующий урок»: подпись, значок в оранжевой рамке, название и где, крупное время, когда, точки дня
 function hero(row, next, compact) {
@@ -85,6 +89,7 @@ function hero(row, next, compact) {
     dots.addSpacer(4);
   }
   if (next.item.link) left.url = next.item.link;
+  else if (next.item.kind === "focus" && FOCUS) left.url = focusUrl(next.item.task, next.item);
 }
 
 // «Дальше»: до трёх следующих занятий в оранжевой рамке
@@ -102,6 +107,7 @@ function after(row, next) {
   next.after.forEach((x) => {
     const line = box.addStack();
     line.topAlignContent();
+    if (x.kind === "focus" && FOCUS) line.url = focusUrl(x.task, x);
     icon(line, x.icon, 13, ACCENT);
     line.addSpacer(6);
     const col = line.addStack();
@@ -119,6 +125,7 @@ function plans(w, list) {
   list.slice(0, 7).forEach((p) => {
     const row = w.addStack();
     row.centerAlignContent();
+    if (FOCUS) row.url = focusUrl((p.steps[0] || p).id);  // нажатие — таймер по этой задаче
     const [label, color] = URGENCY[p.urgency];
     const dot = row.addStack();
     dot.size = new Size(7, 7);
@@ -148,6 +155,7 @@ async function main() {
     text(w, "Нет связи с ботом", Font.heavyRoundedSystemFont(14));
     return w;
   }
+  FOCUS = data.focus || "";
   if (!data.next) {
     text(w, "Впереди свободная неделя 🌿", Font.heavyRoundedSystemFont(14));
   } else {
