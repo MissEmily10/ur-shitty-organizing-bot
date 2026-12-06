@@ -102,6 +102,19 @@ async def run():
         other = await (await client.get(f"/w/{token}/day?d={(TODAY + timedelta(days=1)).isoformat()}")).json()
         assert other["relative"] == "завтра" and not other["today"]
 
+        # «следующий урок» для оформления как на примере владелицы: что дальше, «дальше» в тот же день, точки дня, значки
+        from datetime import datetime as _dt
+        nxt = await widget.next_up(42, _dt.combine(TODAY, _dt.min.time()).replace(hour=11, minute=30, tzinfo=scheduler.parse_tz("Europe/Moscow")))
+        assert nxt["label"] == "Следующий урок" and nxt["when"] == "Сегодня" and nxt["item"]["title"] == "Физика"
+        assert nxt["item"]["icon"] == "phys" and nxt["item"]["place"] == "онлайн" and [x["title"] for x in nxt["after"]] == ["🔖 Для себя"]
+        assert nxt["dots"] == {"total": 3, "index": 1}
+        now = await widget.next_up(42, _dt.combine(TODAY, _dt.min.time()).replace(hour=10, minute=20, tzinfo=scheduler.parse_tz("Europe/Moscow")))
+        assert now["label"] == "Сейчас" and now["current"] and now["item"]["title"] == "Китайский" and now["item"]["icon"] == "lang"
+        late = await widget.next_up(42, _dt.combine(TODAY, _dt.min.time()).replace(hour=23, minute=0, tzinfo=scheduler.parse_tz("Europe/Moscow")))
+        assert late["when"] == "Завтра", "после последнего занятия — завтрашний день"
+        assert [widget.icon(t, "lesson") for t in ("Физическая культура (в записи)", "Консультация по физике", "Русский язык", "Танцы тодес")] == ["run", "phys", "pen", "dance"]
+        assert "next" in data
+
         # 4. ☐ — закрыть
         r = await client.post(f"/w/{token}/done", data=json.dumps({"id": "2" * 32}))
         assert (await r.json())["ok"] and closed == ["2" * 32]

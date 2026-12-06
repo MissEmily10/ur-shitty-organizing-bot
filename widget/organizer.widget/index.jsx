@@ -106,23 +106,49 @@ const palette = (tint, dark) => {
   };
 };
 
+// Тёмная карточка с оранжевым акцентом (как на примере владелицы); обои только чуть подкрашивают тёмное стекло,
+// а цветные карточки занятий берут их оттенок (palette).
+const ACCENT = "#F2994A";
+
 const theme = (tint) => {
-  const [r, g, b] = tint || [255, 255, 255];
-  const dark = (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.42;
+  const [r, g, b] = tint || [20, 20, 22];
   const mix = (c, to, k) => Math.round(c + (to - c) * k);
-  const glass = dark
-    ? `rgba(${mix(r, 0, 0.5)}, ${mix(g, 0, 0.5)}, ${mix(b, 0, 0.5)}, 0.8)`
-    : `rgba(${mix(r, 255, 0.6)}, ${mix(g, 255, 0.6)}, ${mix(b, 255, 0.6)}, 0.8)`;
   return {
-    "--glass": glass,
-    "--text": dark ? "#F7F5F2" : "#1F1F24",
-    "--muted": dark ? "rgba(255, 255, 255, 0.66)" : "rgba(31, 31, 36, 0.58)",
-    "--pill": dark ? "rgba(255, 255, 255, 0.14)" : "rgba(255, 255, 255, 0.5)",
-    "--line": dark ? "rgba(255, 255, 255, 0.14)" : "rgba(31, 31, 36, 0.09)",
-    "--accent": `rgb(${mix(r, dark ? 255 : 0, 0.25)}, ${mix(g, dark ? 255 : 0, 0.25)}, ${mix(b, dark ? 255 : 0, 0.25)})`,
-    dark,
+    "--glass": `rgba(${mix(r, 16, 0.88)}, ${mix(g, 16, 0.88)}, ${mix(b, 18, 0.88)}, 0.92)`,
+    "--text": "#F5F3EF",
+    "--muted": "rgba(245, 243, 239, 0.55)",
+    "--pill": "rgba(255, 255, 255, 0.06)",
+    "--line": "rgba(255, 255, 255, 0.08)",
+    "--accent": ACCENT,
+    dark: true,
   };
 };
+
+// Значки занятий — Lucide (lucide.dev, лицензия ISC); какой значок у занятия, решает бот (widget.icon)
+const ICON_PATHS = {
+  run: `<svg class="lucide lucide-footprints" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0Z" /> <path d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0Z" /> <path d="M16 17h4" /> <path d="M4 13h4" />`,
+  dance: `<svg class="lucide lucide-music" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M9 18V5l12-2v13" /> <circle cx="6" cy="18" r="3" /> <circle cx="18" cy="16" r="3" />`,
+  pen: `<svg class="lucide lucide-pen-line" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 20h9" /> <path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z" />`,
+  book: `<svg class="lucide lucide-book-open" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 7v14" /> <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />`,
+  globe: `<svg class="lucide lucide-globe" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="12" r="10" /> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /> <path d="M2 12h20" />`,
+  lang: `<svg class="lucide lucide-languages" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m5 8 6 6" /> <path d="m4 14 6-6 2-3" /> <path d="M2 5h12" /> <path d="M7 2h1" /> <path d="m22 22-5-10-5 10" /> <path d="M14 18h6" />`,
+  math: `<svg class="lucide lucide-sigma" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2" />`,
+  chem: `<svg class="lucide lucide-flask-conical" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2" /> <path d="M8.5 2h7" /> <path d="M7 16h10" />`,
+  phys: `<svg class="lucide lucide-atom" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="12" r="1" /> <path d="M20.2 20.2c2.04-2.03.02-7.36-4.5-11.9-4.54-4.52-9.87-6.54-11.9-4.5-2.04 2.03-.02 7.36 4.5 11.9 4.54 4.52 9.87 6.54 11.9 4.5Z" /> <path d="M15.7 15.7c4.52-4.54 6.54-9.87 4.5-11.9-2.03-2.04-7.36-.02-11.9 4.5-4.52 4.54-6.54 9.87-4.5 11.9 2.03 2.04 7.36.02 11.9-4.5Z" />`,
+  bio: `<svg class="lucide lucide-leaf" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z" /> <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12" />`,
+  hist: `<svg class="lucide lucide-landmark" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <line x1="3" x2="21" y1="22" y2="22" /> <line x1="6" x2="6" y1="18" y2="11" /> <line x1="10" x2="10" y1="18" y2="11" /> <line x1="14" x2="14" y1="18" y2="11" /> <line x1="18" x2="18" y1="18" y2="11" /> <polygon points="12 2 20 7 4 7" />`,
+  cs: `<svg class="lucide lucide-monitor" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <rect width="20" height="14" x="2" y="3" rx="2" /> <line x1="8" x2="16" y1="21" y2="21" /> <line x1="12" x2="12" y1="17" y2="21" />`,
+  people: `<svg class="lucide lucide-users" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /> <circle cx="9" cy="7" r="4" /> <path d="M22 21v-2a4 4 0 0 0-3-3.87" /> <path d="M16 3.13a4 4 0 0 1 0 7.75" />`,
+  lock: `<svg class="lucide lucide-lock" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <rect width="18" height="11" x="3" y="11" rx="2" ry="2" /> <path d="M7 11V7a5 5 0 0 1 10 0v4" />`,
+  free: `<svg class="lucide lucide-coffee" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M10 2v2" /> <path d="M14 2v2" /> <path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1" /> <path d="M6 2v2" />`,
+  lesson: `<svg class="lucide lucide-graduation-cap" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z" /> <path d="M22 10v6" /> <path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5" />`,
+  clock: `<svg class="lucide lucide-clock" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="12" r="10" /> <polyline points="12 6 12 12 16 14" />`,
+};
+
+const Icon = ({ name, size = 18, color = "currentColor", stroke = 2 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round"
+       strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: ICON_PATHS[name] || ICON_PATHS.lesson }} />
+);
 
 export const updateState = (event, state) => {
   switch (event.type) {
@@ -244,7 +270,7 @@ export const className = css`
   top: 24px;
   right: 24px;
   width: 760px;
-  font-family: "PT Sans", -apple-system, sans-serif;
+  font-family: "Rubik", "PT Sans", -apple-system, sans-serif;
   color: var(--text);
   -webkit-font-smoothing: antialiased;
 `;
@@ -253,12 +279,16 @@ const card = css`
   background: var(--glass);
   /* без размытия фона: когда виджет позади окон, macOS не даёт размыть обои, и стекло было то мутным, то прозрачным */
   border: 1px solid var(--line);
-  border-radius: 18px;
-  box-shadow: 0 8px 30px rgba(31, 31, 36, 0.12);
-  padding: 16px 16px 12px;
+  border-radius: 26px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  padding: 18px 18px 14px;
   display: flex;
+  flex-wrap: wrap;
   gap: 18px;
   align-items: flex-start;
+  & > .hero {
+    flex: 1 1 100%;
+  }
   & > section {
     flex: 1;
     min-width: 0;
@@ -276,9 +306,9 @@ const head = css`
   padding: 6px 10px;
   margin-bottom: 10px;
   h1 {
-    font-family: "Paytone One", "PT Sans", sans-serif;
-    font-size: 17px;
-    font-weight: normal;
+    font-family: "Rubik", sans-serif;
+    font-size: 16px;
+    font-weight: 800;
     margin: 0;
     flex: 1;
     letter-spacing: -0.02em;
@@ -464,9 +494,11 @@ const Day = ({ data, dispatch, colors }) => {
     out.push(
       <div className={row} key={k}>
         <div className="time">{item.start || "весь день"}</div>
-        <div className="box" style={{ background: fill, borderColor: border, borderWidth: current ? 2 : 1, color: text,
-                                      "--box-muted": muted, "--box-border": border }}>
-          {current && <span className="badge" style={{ color: border }}>сейчас</span>}
+        {/* тёмная плашка с цветной полоской слева (цвет — тип занятия под оттенок обоев), идущее сейчас — оранжевое */}
+        <div className="box" style={{ background: current ? "rgba(242, 153, 74, 0.14)" : "var(--pill)", border: "none",
+                                      borderLeft: `3px solid ${current ? ACCENT : border}`, borderRadius: 8, color: "var(--text)",
+                                      "--box-muted": "var(--muted)", "--box-border": current ? ACCENT : border }}>
+          {current && <span className="badge" style={{ color: ACCENT }}>сейчас</span>}
           {k === nextIndex && !current && <span className="badge" style={{ color: muted }}>дальше</span>}
           {item.link && <span className="join" onClick={() => openLink(item.link)}>войти</span>}
           <div className="title">{item.title}</div>
@@ -554,14 +586,174 @@ const handle = css`
   }
 `;
 
+// «Следующий урок» — как на примере: значок в оранжевой плитке, название, где, крупное время, когда; справа «Дальше»
+const hero = css`
+  display: flex;
+  gap: 16px;
+  .left {
+    flex: 1.15;
+    min-width: 0;
+  }
+  .label {
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin: 2px 0 12px;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .tile {
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+    background: var(--accent);
+    color: #1a1a1a;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 0 0 3px rgba(242, 153, 74, 0.25), 0 0 22px rgba(242, 153, 74, 0.35);
+    flex: none;
+  }
+  .name {
+    font-size: 19px;
+    font-weight: 800;
+    line-height: 1.15;
+  }
+  .place {
+    display: inline-block;
+    margin-top: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted);
+    background: var(--pill);
+    border-radius: 8px;
+    padding: 2px 8px;
+  }
+  .time {
+    font-size: 40px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    margin-top: 14px;
+    line-height: 1;
+  }
+  .when {
+    color: var(--accent);
+    font-size: 16px;
+    font-weight: 700;
+    margin-top: 4px;
+  }
+  .dots {
+    display: flex;
+    gap: 6px;
+    margin-top: 12px;
+  }
+  .dots i {
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: rgba(242, 153, 74, 0.3);
+  }
+  .dots i.on {
+    background: var(--accent);
+  }
+  .next {
+    flex: 1;
+    background: var(--accent);
+    color: #1a1a1a;
+    border-radius: 22px;
+    padding: 14px 16px;
+    min-width: 0;
+  }
+  .next .label {
+    color: rgba(26, 26, 26, 0.7);
+    margin-bottom: 8px;
+  }
+  .next .item {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    margin-bottom: 9px;
+  }
+  .next .t {
+    font-size: 15px;
+    font-weight: 800;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .next .m {
+    font-size: 12px;
+    font-weight: 500;
+    opacity: 0.8;
+  }
+  .join {
+    margin-left: 10px;
+    font-size: 11px;
+    font-weight: 700;
+    border: 1.5px solid var(--accent);
+    color: var(--accent);
+    border-radius: 10px;
+    padding: 1px 9px;
+    cursor: pointer;
+    vertical-align: middle;
+  }
+`;
+
+const timeOf = (i) => (i.end ? `${i.start} – ${i.end}` : i.start);
+
+const Hero = ({ next }) => {
+  if (!next) return <div className={note}>Впереди свободная неделя 🌿</div>;
+  const { item } = next;
+  return (
+    <div className={hero}>
+      <div className="left">
+        <div className="label">{next.label}</div>
+        <div className="row">
+          <div className="tile"><Icon name={item.icon} size={28} stroke={2.2} /></div>
+          <div style={{ minWidth: 0 }}>
+            <div className="name">{item.title}</div>
+            {item.place && <span className="place">{item.place}</span>}
+          </div>
+        </div>
+        <div className="time">
+          {timeOf(item)}
+          {item.link && <span className="join" onClick={() => openLink(item.link)}>войти</span>}
+        </div>
+        <div className="when">{next.when}</div>
+        <div className="dots">
+          {Array.from({ length: next.dots.total }).map((_, k) => <i key={k} className={k <= next.dots.index ? "on" : ""} />)}
+        </div>
+      </div>
+      <div className="next">
+        <div className="label">Дальше</div>
+        {next.after.length ? next.after.map((x, k) => (
+          <div className="item" key={k}>
+            <Icon name={x.icon} size={18} stroke={2.2} />
+            <div style={{ minWidth: 0 }}>
+              <div className="t">{x.title}</div>
+              <div className="m">{[timeOf(x), x.place].filter(Boolean).join(" · ")}</div>
+            </div>
+          </div>
+        )) : <div className="m" style={{ fontSize: 13, fontWeight: 600 }}>На этот день всё 🎉</div>}
+      </div>
+    </div>
+  );
+};
+
 export const render = ({ data, error, busy, allPlans, tint, tintError, offset }, dispatch) => {
   const { dark, ...vars } = theme(tint);
   const colors = palette(tint, dark);
   return (
   <div style={{ ...vars, color: "var(--text)", position: "relative", transform: `translate(${offset.x}px, ${offset.y}px)` }}>
-    <style>{"@import url('https://fonts.googleapis.com/css2?family=Paytone+One&family=PT+Sans:wght@400;700&display=swap');"}</style>
+    <style>{"@import url('https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&family=PT+Sans:wght@400;700&display=swap');"}</style>
     <div className={card} style={{ position: "relative" }}>
       <div className={handle} title="Потяни, чтобы передвинуть виджет" onMouseDown={(e) => startMove(e, offset, dispatch)} />
+      <div className="hero">{data ? <Hero next={data.next} /> : <div className={note}>Загружаю…</div>}</div>
       <section>
         <div className={head}>
           <button className={btn} onClick={() => data && shift(dispatch, data, -1)}>‹</button>

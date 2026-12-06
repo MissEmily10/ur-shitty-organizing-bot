@@ -88,10 +88,25 @@ def package(token: str, bot_username: str = "") -> bytes:
 # ---------- что показывает виджет ----------
 
 
+# Иконка занятия по названию (виджеты рисуют её сами: на Mac — значки Lucide, на iPhone — SF Symbols)
+ICONS = [
+    ("run", ("физкульт", "физическ", "физра", "спорт")), ("dance", ("танц",)), ("pen", ("русск",)), ("book", ("литерат", "чтен")),
+    ("globe", ("географ",)), ("lang", ("англ", "китай", "язык", "гетало")), ("math", ("математ", "алгебр", "геометр", "матеш")),
+    ("chem", ("хими",)), ("phys", ("физик",)), ("bio", ("биолог",)), ("hist", ("истори", "обществ", "общаг")),
+    ("cs", ("информат", "программ")), ("people", ("встреч", "руковод", "наставн", "консультац")), ("lock", ("занято",)),
+    ("free", ("свобод", "отдых", "для себя")),
+]  # fmt: skip
+
+
+def icon(title: str, kind: str) -> str:
+    low = title.lower()
+    return next((key for key, words in ICONS if any(w in low for w in words)), "lesson" if kind in ("lesson", "tutor") else "clock")
+
+
 def _item(i: dict, kind: str) -> dict:
     return {"start": i.get("start") or "", "end": i.get("end") or "", "title": i["title"], "kind": kind,
             "online": (i.get("room") or "").lower() == "онлайн", "teacher": i.get("teacher") or "",
-            "link": i.get("link") or "", "once": bool(i.get("date"))}  # fmt: skip
+            "link": i.get("link") or "", "once": bool(i.get("date")), "icon": icon(i["title"], kind)}  # fmt: skip
 
 
 async def day_items(uid: int, day: date) -> list[dict]:
@@ -104,8 +119,9 @@ async def day_items(uid: int, day: date) -> list[dict]:
     for o in await schedule.occurrences(uid, day, day):
         if o.title.startswith(timetable.SLOT_MARK):
             continue  # это строки из «Моего расписания» — уже показаны выше
-        items.append({"start": o.start, "end": o.end, "title": o.title, "kind": {"regular": "routine", "once": "event"}.get(o.kind, "note"),
-                      "online": False, "teacher": "", "link": "", "once": o.kind != "regular"})  # fmt: skip
+        kind = {"regular": "routine", "once": "event"}.get(o.kind, "note")
+        items.append({"start": o.start, "end": o.end, "title": o.title, "kind": kind, "online": False, "teacher": "",
+                      "link": "", "once": o.kind != "regular", "icon": icon(o.title, kind)})  # fmt: skip
     return sorted(items, key=lambda x: x["start"] or "00:00")
 
 
@@ -145,6 +161,33 @@ def _manual_order(items: list[dict], order: list[str]) -> list[dict]:
     return [next(it) if x["id"] in pos else x for x in items]
 
 
+def _place(item: dict) -> str:
+    return " · ".join(x for x in ("онлайн" if item.get("online") else "", item.get("teacher") or "") if x)
+
+
+async def next_up(uid: int, now: datetime) -> dict | None:
+    """«Следующий урок» для виджетов: что идёт сейчас или будет следующим (сегодня или в ближайшие дни),
+    что после него в тот же день (до трёх) и точки дня — сколько всего занятий и какое из них это."""
+    hhmm = f"{now:%H:%M}"
+    for shift in range(8):
+        day = now.date() + timedelta(days=shift)
+        items = [x for x in await day_items(uid, day) if x["start"]]
+        upcoming = [x for x in items if shift or (x["end"] or x["start"]) > hhmm]
+        if not upcoming:
+            continue
+        item = upcoming[0]
+        current = not shift and item["start"] <= hhmm
+        when = {0: "Сегодня", 1: "Завтра"}.get(shift) or f"{DAYS_RU[day.weekday()]}, {day:%d.%m}"
+        rest = items[items.index(item) + 1 :]
+        return {
+            "label": "Сейчас" if current else ("Следующий урок" if item["kind"] in ("lesson", "tutor") else "Дальше по плану"),
+            "when": when, "current": current, "item": {**item, "place": _place(item)},
+            "after": [{**x, "place": _place(x)} for x in rest[:3]],
+            "dots": {"total": min(len(items), 8), "index": min(items.index(item), 7)},
+        }  # fmt: skip
+    return None
+
+
 async def view(uid: int, day: date | None) -> dict:
     now = scheduler.local_now(await scheduler.get_settings(uid))
     today = now.date()
@@ -164,7 +207,7 @@ async def view(uid: int, day: date | None) -> dict:
         "date": day.isoformat(), "today": day == today, "now": f"{now:%H:%M}" if day == today else "",
         "title": f"{DAYS_EN[day.weekday()]} {day:%d.%m}", "title_ru": f"{DAYS_RU[day.weekday()]}, {day:%d.%m}",
         "relative": {0: "сегодня", 1: "завтра", -1: "вчера"}.get((day - today).days, ""),
-        "items": items, "plans": await plans(uid, today),
+        "items": items, "plans": await plans(uid, today), "next": await next_up(uid, now),
     }  # fmt: skip
 
 

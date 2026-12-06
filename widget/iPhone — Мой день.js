@@ -1,22 +1,26 @@
 // Виджет «Мой день» для iPhone — бесплатное приложение Scriptable (App Store).
 // Как поставить: открой Scriptable → «＋» → вставь весь этот текст → назови «Мой день» → на экране «Домой»
-// добавь виджет Scriptable (большой или средний) → удерживай его → «Изменить виджет» → Script: «Мой день».
-// Средний — ближайшие занятия; большой — день и планы. Нажатие открывает бота в Telegram, занятие со ссылкой — вход.
-// Адрес бота ниже секретный: не пересылай этот текст.
+// добавь виджет Scriptable (лучше большой) → удерживай его → «Изменить виджет» → Script: «Мой день».
+// Большой — сверху «Следующий урок» и «Дальше», снизу планы; средний — только верх; маленький — следующий урок.
+// Нажатие открывает бота в Telegram, занятие со ссылкой — вход. Адрес бота ниже секретный: не пересылай этот текст.
+//
+// Оформление — тёмная карточка с оранжевым акцентом. Без сплошных заливок под текстом: в оттенённом и прозрачном
+// режимах экрана «Домой» iOS красит всё в один цвет, и текст на залитых плашках пропадает — поэтому рамки, а не заливки.
 
 const BOT = "__BOT_URL__";
 const TELEGRAM = "https://t.me/__BOT_USERNAME__";
-const dark = Device.isUsingDarkAppearance();
 
-// палитра «Моего расписания» из Figma; в тёмной теме — тёмные карточки со светлым текстом
-const COLORS = dark
-  ? { lesson: ["#3A3666", "#B9A6F2"], tutor: ["#5A2E58", "#F0A6E8"], other: ["#3F4A1E", "#D8E68A"], event: ["#4A3A22", "#E8C48A"], routine: ["#2E2E36", "#9A9AA6"], note: ["#2E2E36", "#9A9AA6"] }
-  : { lesson: ["#D5D4FF", "#9B4DDB"], tutor: ["#FFE1FD", "#9B4DDB"], other: ["#F5FFCB", "#A37E2F"], event: ["#FFF4E6", "#A37E2F"], routine: ["#F2F2F6", "#8A8A95"], note: ["#F2F2F6", "#8A8A95"] };
-const TEXT = new Color(dark ? "#F7F5F2" : "#1F1F24");
-const MUTED = new Color(dark ? "#F7F5F2" : "#1F1F24", 0.6);
-const URGENCY = { fire: ["горит", "#E5534B"], soon: ["скоро", dark ? "#F7F5F2" : "#1F1F24"], later: ["потом", "#8A8A95"] };
-
-const minutes = (t) => (t ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) : 0);
+const ACCENT = new Color("#F2994A");
+const TEXT = new Color("#F5F3EF");
+const MUTED = new Color("#F5F3EF", 0.55);
+const DIM = new Color("#F2994A", 0.3);
+const URGENCY = { fire: ["горит", "#E5534B"], soon: ["скоро", "#F2994A"], later: ["потом", "#8A8A95"] };
+// значок занятия: ключ от бота → SF Symbol
+const SYMBOLS = {
+  run: "figure.run", dance: "music.note", pen: "pencil", book: "book", globe: "globe.europe.africa",
+  lang: "character.bubble", math: "function", chem: "flask", phys: "atom", bio: "leaf", hist: "building.columns",
+  cs: "desktopcomputer", people: "person.2", lock: "lock", free: "cup.and.saucer", lesson: "graduationcap", clock: "clock",
+};
 
 async function load() {
   try {
@@ -26,87 +30,137 @@ async function load() {
   }
 }
 
-function text(stack, value, size, color = TEXT, bold = false) {
+function text(stack, value, font, color = TEXT, lines = 1) {
   const t = stack.addText(value);
-  t.font = bold ? Font.boldSystemFont(size) : Font.systemFont(size);
+  t.font = font;
   t.textColor = color;
-  t.lineLimit = 1;
+  t.lineLimit = lines;
+  t.minimumScaleFactor = 0.7;
   return t;
 }
 
-// Без заливок: в оттенённом и прозрачном режимах экрана «Домой» iOS красит всё в один цвет — залитые плашки
-// становятся сплошными, текст на них пропадает. Тонкая цветная полоска слева и текст читаются в любом режиме.
-function lesson(w, item, current) {
-  const row = w.addStack();
-  row.layoutHorizontally();
-  row.centerAlignContent();
-  const time = row.addStack();
-  time.size = new Size(42, 0);
-  text(time, item.start || "весь", 12, current ? TEXT : MUTED, true);
-  row.addSpacer(6);
-  const [, border] = COLORS[item.kind] || COLORS.note;
-  const bar = row.addStack();
-  bar.size = new Size(3, 26);
-  bar.cornerRadius = 1.5;
-  bar.backgroundColor = new Color(border);
-  row.addSpacer(7);
+function icon(stack, key, size, color) {
+  const sym = SFSymbol.named(SYMBOLS[key] || SYMBOLS.lesson) || SFSymbol.named("graduationcap");
+  sym.applyFont(Font.boldSystemFont(size));
+  const img = stack.addImage(sym.image);
+  img.imageSize = new Size(size, size);
+  img.tintColor = color;
+  return img;
+}
+
+const timeOf = (i) => (i.end ? `${i.start} – ${i.end}` : i.start);
+
+// «Следующий урок»: подпись, значок в оранжевой рамке, название и где, крупное время, когда, точки дня
+function hero(row, next, compact) {
+  const left = row.addStack();
+  left.layoutVertically();
+  text(left, next.label.toUpperCase(), Font.heavyRoundedSystemFont(11), ACCENT);
+  left.addSpacer(8);
+  const head = left.addStack();
+  head.centerAlignContent();
+  const tile = head.addStack();
+  tile.size = new Size(40, 40);
+  tile.cornerRadius = 12;
+  tile.borderColor = ACCENT;
+  tile.borderWidth = 2;
+  tile.centerAlignContent();
+  tile.addSpacer();
+  icon(tile, next.item.icon, 20, ACCENT);
+  tile.addSpacer();
+  head.addSpacer(10);
+  const name = head.addStack();
+  name.layoutVertically();
+  text(name, next.item.title, Font.heavyRoundedSystemFont(compact ? 14 : 16), TEXT, 2);
+  if (next.item.place) text(name, next.item.place, Font.semiboldRoundedSystemFont(10), MUTED);
+  left.addSpacer(8);
+  text(left, timeOf(next.item), Font.heavyRoundedSystemFont(compact ? 20 : 24), TEXT);
+  text(left, next.when, Font.boldRoundedSystemFont(13), ACCENT);
+  left.addSpacer(6);
+  const dots = left.addStack();
+  for (let k = 0; k < next.dots.total; k++) {
+    const dot = dots.addStack();
+    dot.size = new Size(6, 6);
+    dot.cornerRadius = 3;
+    dot.backgroundColor = k <= next.dots.index ? ACCENT : DIM;
+    dots.addSpacer(4);
+  }
+  if (next.item.link) left.url = next.item.link;
+}
+
+// «Дальше»: до трёх следующих занятий в оранжевой рамке
+function after(row, next) {
   const box = row.addStack();
   box.layoutVertically();
-  const head = box.addStack();
-  head.centerAlignContent();
-  text(head, item.title, 13, TEXT, true);
-  if (current) {
-    head.addSpacer(6);
-    text(head, "сейчас", 9, new Color(border), true);
-  }
-  const meta = [item.end ? `до ${item.end}` : "", item.online ? "онлайн" : "", item.teacher].filter(Boolean).join(" · ");
-  if (meta) text(box, meta, 10, MUTED);
-  row.addSpacer();
-  if (item.link) row.url = item.link;
-  w.addSpacer(5);
+  box.size = new Size(126, 0);
+  box.cornerRadius = 18;
+  box.borderColor = ACCENT;
+  box.borderWidth = 2;
+  box.setPadding(10, 12, 10, 10);
+  text(box, "ДАЛЬШЕ", Font.heavyRoundedSystemFont(11), ACCENT);
+  box.addSpacer(6);
+  if (!next.after.length) text(box, "На этот день всё 🎉", Font.semiboldRoundedSystemFont(12), TEXT, 2);
+  next.after.forEach((x) => {
+    const line = box.addStack();
+    line.topAlignContent();
+    icon(line, x.icon, 13, ACCENT);
+    line.addSpacer(6);
+    const col = line.addStack();
+    col.layoutVertically();
+    text(col, x.title, Font.heavyRoundedSystemFont(12));
+    text(col, [timeOf(x), x.place].filter(Boolean).join(" · "), Font.semiboldRoundedSystemFont(10), MUTED);
+    box.addSpacer(5);
+  });
+  box.addSpacer();
+}
+
+function plans(w, list) {
+  text(w, "ПЛАНЫ", Font.heavyRoundedSystemFont(11), ACCENT);
+  w.addSpacer(6);
+  list.slice(0, 7).forEach((p) => {
+    const row = w.addStack();
+    row.centerAlignContent();
+    const [label, color] = URGENCY[p.urgency];
+    const dot = row.addStack();
+    dot.size = new Size(7, 7);
+    dot.cornerRadius = 3.5;
+    dot.backgroundColor = new Color(color);
+    row.addSpacer(8);
+    text(row, p.title, Font.boldRoundedSystemFont(13));
+    row.addSpacer(6);
+    text(row, p.when ? `до ${p.when}` : label, Font.semiboldRoundedSystemFont(10), p.when ? MUTED : new Color(color));
+    row.addSpacer();
+    w.addSpacer(7);
+  });
 }
 
 async function main() {
   const data = await load();
   const family = config.widgetFamily || "large";
   const w = new ListWidget();
-  w.backgroundColor = new Color(dark ? "#1C1B22" : "#FFFAF4");
-  w.setPadding(12, 12, 12, 12);
+  const bg = new LinearGradient();
+  bg.colors = [new Color("#1B1A1F"), new Color("#121114")];
+  bg.locations = [0, 1];
+  w.backgroundGradient = bg;
+  w.setPadding(14, 14, 14, 14);
   w.url = TELEGRAM;
   w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
   if (!data) {
-    text(w, "Нет связи с ботом", 13, TEXT, true);
+    text(w, "Нет связи с ботом", Font.heavyRoundedSystemFont(14));
     return w;
   }
-  const head = w.addStack();
-  head.centerAlignContent();
-  text(head, data.title, 15, TEXT, true);
-  head.addSpacer();
-  if (data.relative) text(head, data.relative, 11, MUTED);
-  w.addSpacer(8);
-
-  const now = minutes(data.now);
-  // сегодня — только то, что ещё не кончилось
-  let items = data.today ? data.items.filter((i) => !i.end || minutes(i.end) > now) : data.items;
-  const limit = family === "large" ? 6 : family === "medium" ? 3 : 2;
-  if (!items.length) text(w, "Свободно 🌿", 12, MUTED);
-  items.slice(0, limit).forEach((i) => lesson(w, i, data.today && minutes(i.start) <= now && now < minutes(i.end)));
-  if (items.length > limit) text(w, `и ещё ${items.length - limit}…`, 10, MUTED);
-
+  if (!data.next) {
+    text(w, "Впереди свободная неделя 🌿", Font.heavyRoundedSystemFont(14));
+  } else {
+    const row = w.addStack();
+    hero(row, data.next, family === "small");
+    if (family !== "small") {
+      row.addSpacer(10);
+      after(row, data.next);
+    }
+  }
   if (family === "large" && data.plans.length) {
-    w.addSpacer(8);
-    text(w, "Plans", 13, TEXT, true);
-    w.addSpacer(4);
-    data.plans.slice(0, 4).forEach((p) => {
-      const row = w.addStack();
-      row.centerAlignContent();
-      text(row, "☐ ", 12, TEXT);
-      text(row, p.title, 12, TEXT, true);
-      row.addSpacer(4);
-      const [label, color] = URGENCY[p.urgency];
-      text(row, label, 9, new Color(color), true);
-      w.addSpacer(3);
-    });
+    w.addSpacer(14);
+    plans(w, data.plans);
   }
   w.addSpacer();
   return w;
