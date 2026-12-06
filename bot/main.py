@@ -25,7 +25,7 @@ from telegram.ext import (
     filters,
 )
 
-from . import ai, banners, changes, documents, notion, paper, pdf, schedule, scheduler, studio, styles, team, timetable, weekly, whenparse, widget
+from . import ai, banners, changes, documents, notes_reset, notion, paper, pdf, schedule, scheduler, studio, styles, team, timetable, weekly, whenparse, widget
 from . import config as c
 from .markdown import chunks as _chunks, tg_html, to_blocks
 
@@ -5160,6 +5160,9 @@ async def set_commands(app: Application) -> None:
         log.info("timetable changes: %s", extra)
         if extra and not seeded.startswith("загружено"):
             await app.bot.send_message(c.OWNER_ID, "🎒 Внесла в твоё расписание:\n\n" + "\n".join(extra))
+        reset = await notes_reset.run(app.bot, c.OWNER_ID)
+        if reset:
+            await app.bot.send_message(c.OWNER_ID, reset)
         if seeded.startswith("загружено"):
             text, kb = await _tt_view(c.OWNER_ID)
             await app.bot.send_message(
