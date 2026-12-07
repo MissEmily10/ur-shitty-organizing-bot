@@ -17,6 +17,7 @@
 """
 
 import base64
+from html import escape
 import hashlib
 import hmac
 import json
@@ -106,8 +107,9 @@ def free_windows(busy: list[tuple[int, int]], start: str = DAY_START, end: str =
 # ---------- задачи ----------
 
 
-async def tasks(uid: int, today: date) -> list[dict]:
-    """Что можно делать: открытые задачи по важности (как в виджете); у большой задачи с шагами — её ближайший шаг."""
+async def tasks(uid: int, today: date, until: date | None = None) -> list[dict]:
+    """Что можно делать: открытые задачи по важности (как в виджете); у большой задачи с шагами — её ближайший шаг
+    (с until — ещё и все шаги со сроком до этого дня: план на период). "due" — срок датой ГГГГ-ММ-ДД или ""."""
     from . import widget  # виджет сам показывает блоки автоплана — импорт здесь, чтобы не было круга
 
     notes = await notion.open_notes(uid)
@@ -118,10 +120,11 @@ async def tasks(uid: int, today: date) -> list[dict]:
         if not n:
             continue
         steps = sorted((k for k in notes if k.get("parent_id") == pid), key=lambda k: (k.get("when") or "9999", k.get("created_at") or ""))
-        pick = steps[0] if steps else n
-        when, urgency = whenparse.urgency(pick["when"], today) if pick.get("when") else ("", "later")
-        out.append({"id": pick["id"], "title": pick["title"], "parent": n["title"] if steps else "", "when": when, "urgency": urgency,
-                    "steps": [{"id": k["id"], "title": k["title"]} for k in steps]})  # fmt: skip
+        picks = [steps[0], *[k for k in steps[1:] if until and k.get("when") and k["when"][:10] <= until.isoformat()]] if steps else [n]
+        for pick in picks:
+            when, urgency = whenparse.urgency(pick["when"], today) if pick.get("when") else ("", "later")
+            out.append({"id": pick["id"], "title": pick["title"], "parent": n["title"] if steps else "", "when": when, "urgency": urgency,
+                        "due": (pick.get("when") or "")[:10], "steps": [{"id": k["id"], "title": k["title"]} for k in steps]})  # fmt: skip
     # срочность ближайшего шага важнее порядка в виджете; внутри одной срочности — как она расставила
     rank = {"fire": 0, "soon": 1, "later": 2}
     return sorted(out, key=lambda t: rank[t["urgency"]])
@@ -130,7 +133,7 @@ async def tasks(uid: int, today: date) -> list[dict]:
 # ---------- автоплан ----------
 
 
-def place(chosen: list[tuple[dict, int]], windows: list[tuple[int, int]], frog_id: str | None = None) -> list[dict]:
+def place(chosen: list[tuple[dict, int]], windows: list[tuple[int, int]], frog_id: str | None = None, fill: float = FILL) -> list[dict]:
     """Раскладывает задачи (по порядку) в окна: каждая — в первое окно, где хватает места (короче — если окно меньше,
     но не меньше MIN_BLOCK), между задачами GAP минут. Не больше FILL свободного времени."""
     free = sum(b - a for a, b in windows)
@@ -143,7 +146,7 @@ def place(chosen: list[tuple[dict, int]], windows: list[tuple[int, int]], frog_i
         if not w or w[1] - w[0] < MIN_BLOCK:
             continue
         length = min(minutes, w[1] - w[0])
-        if used + length > free * FILL and blocks:
+        if used + length > free * fill and blocks:
             break
         frog = task["id"] == frog_id
         blocks.append({"start": _hm(w[0]), "end": _hm(w[0] + length), "task": task["id"], "title": task["title"],
@@ -179,7 +182,15 @@ async def make_plan(uid: int, day: date, now: datetime | None = None) -> dict:
     ivy = await _get(f"focus:ivy:{uid}", {})
     ott = await _get(f"focus:135:{uid}", {})
     chosen: list[tuple[dict, int]] = []
-    if ott.get("date") == day.isoformat():
+    draft = await _get(f"autoplan_draft:{uid}", {})
+    planned = (draft.get("days") or {}).get(day.isoformat()) if draft.get("approved") else None
+    if planned:
+        # день из плана на период, который она одобрила: те же задачи, время — заново по окнам
+        open_ids = {x["id"] for p in await widget.plans(uid, today) for x in [p, *p["steps"]]}
+        chosen = [({"id": e["task"], "title": e["title"]}, e["minutes"]) for e in planned if e["task"] in open_ids]
+        frog_id = frog_id or next((e["task"] for e in planned if e["task"] in open_ids), None)
+        source = "твой план на период"
+    elif ott.get("date") == day.isoformat():
         chosen = [(by_id[i], 90) for i in ott.get("big", []) if i in by_id] + [(by_id[i], 45) for i in ott.get("mid", []) if i in by_id]
         small = [by_id[i] for i in ott.get("small", []) if i in by_id]
         if small:
@@ -205,7 +216,7 @@ async def make_plan(uid: int, day: date, now: datetime | None = None) -> dict:
                 frog_id = frog_id or next((t["id"] for t in todo if t["urgency"] == "fire"), None)
     if frog_id:
         chosen.sort(key=lambda x: x[0]["id"] != frog_id)  # лягушка — первой
-    blocks = place(chosen, windows, frog_id)
+    blocks = place(chosen, windows, frog_id, fill=1.0 if planned else FILL)
     plan = {"made": datetime.now().isoformat(timespec="minutes"), "source": source, "blocks": blocks,
             "windows": [f"{_hm(a)}–{_hm(b)}" for a, b in windows]}  # fmt: skip
     await _set(f"autoplan:{uid}:{day.isoformat()}", plan)
@@ -213,9 +224,9 @@ async def make_plan(uid: int, day: date, now: datetime | None = None) -> dict:
 
 
 async def day_plan(uid: int, day: date) -> list[dict]:
-    """Блоки автоплана на день (без задач, которые уже закрыты). План бывает только на сегодня и завтра —
-    другие дни Notion не спрашиваем (виджет перебирает неделю вперёд)."""
-    if abs((day - date.today()).days) > 1:
+    """Блоки автоплана на день (без задач, которые уже закрыты). Дальше PERIOD_MAX дней плана не бывает —
+    такие дни Notion не спрашиваем."""
+    if not -1 <= (day - date.today()).days <= PERIOD_MAX:
         return []
     plan = await _get(f"autoplan:{uid}:{day.isoformat()}", {})
     blocks = plan.get("blocks") or []
@@ -250,6 +261,204 @@ def plan_markup(day: date, blocks: list[dict]) -> InlineKeyboardMarkup:
             for b in blocks[:5]]  # fmt: skip
     rows.append([Btn("⏱ Все техники", web_app=WebAppInfo(page_url())), Btn("🔄 Переставить", callback_data=f"ap:redo:{day.isoformat()}")])
     return InlineKeyboardMarkup(rows)
+
+
+# ---------- 🗓 план на период: сначала по дням (черновик), она правит и одобряет — потом по времени ----------
+# autoplan_draft:<uid> {"start","end","approved","order": [id…], "est": {id: мин}, "days": {дата: [{"task","title","minutes"}]},
+#                       "late": [{"task","title","due"}], "over": [{"task","title","minutes"}]}
+# focus:prio:<uid>  {id: "later"} — «можно позже»; focus:est:<uid> {id: минуты} — её оценка вместо ИИ.
+
+PERIOD_MAX = 14
+DAY_CAP = 180  # больше трёх часов одной задачи в день не ставим — большая растягивается на несколько дней
+DEFAULT_EST = 60
+WD = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
+
+
+def _dur(m: int) -> str:
+    return f"{m // 60} ч {m % 60} мин".replace(" 0 мин", "") if m >= 60 else f"{m} мин"
+
+
+def spread(todo: list[dict], est: dict[str, int], caps: dict[str, int], later: set[str], end: str) -> dict:
+    """Раскладывает задачи по дням: сначала со сроком (раньше срок — раньше), потом без срока, «можно позже» — в конце.
+    Задача кусками от MIN_BLOCK минут, не больше DAY_CAP в день; к сроку не влезла — в «late» (и дальше по дням)."""
+    days = sorted(caps)
+    left = dict(caps)
+    plan: dict[str, list[dict]] = {d: [] for d in days}
+    late, over = [], []
+    order = sorted(todo, key=lambda t: (t["id"] in later, t["due"] or "9999"))
+    for t in order:
+        need = est.get(t["id"], DEFAULT_EST)
+        deadline = min(t["due"] or end, end) if t["id"] not in later else end
+        for d in days:
+            if need <= 0:
+                break
+            if d > deadline and days[0] <= t["due"] <= end and not any(x["task"] == t["id"] for x in late):
+                late.append({"task": t["id"], "title": t["title"], "due": t["due"]})
+            chunk = min(need, left[d], DAY_CAP)
+            if chunk < min(MIN_BLOCK, need):
+                continue
+            plan[d].append({"task": t["id"], "title": t["title"], "minutes": chunk})
+            left[d] -= chunk
+            need -= chunk
+        if need > 0:
+            over.append({"task": t["id"], "title": t["title"], "minutes": need})
+            if t["due"] and days[0] <= t["due"] <= end and not any(x["task"] == t["id"] for x in late):
+                late.append({"task": t["id"], "title": t["title"], "due": t["due"]})
+    return {"days": plan, "late": late, "over": over}
+
+
+async def capacities(uid: int, start: date, end: date, now: datetime | None) -> dict[str, int]:
+    """Сколько минут под задачи в каждый день периода: свободные окна × FILL."""
+    from . import widget
+
+    caps, d = {}, start
+    while d <= end:
+        after = (now.hour * 60 + now.minute + GAP + 4) // 5 * 5 if now and d == now.date() else None
+        windows = free_windows(busy_spans(await widget.day_items(uid, d, with_plan=False)), after=after)
+        caps[d.isoformat()] = int(sum(b - a for a, b in windows) * FILL)
+        d += timedelta(days=1)
+    return caps
+
+
+async def make_draft(uid: int, start: date, end: date, now: datetime | None = None, keep_est: dict | None = None) -> dict:
+    """Черновик плана на период. Оценки времени: её (focus:est) → прошлые оценки черновика → ИИ → DEFAULT_EST."""
+    today = now.date() if now else start
+    todo = await tasks(uid, today, until=end)
+    matrix = await _get(f"focus:matrix:{uid}", {})
+    prio = await _get(f"focus:prio:{uid}", {})
+    later = {i for i, v in prio.items() if v == "later"} | {i for i, q in matrix.items() if q == 4}
+    mine = await _get(f"focus:est:{uid}", {})
+    est = {**(keep_est or {}), **mine}
+    unknown = [t for t in todo if t["id"] not in est]
+    if unknown:
+        try:
+            guessed = await ai.estimate([(t["title"], t["parent"]) for t in unknown])
+            est.update({unknown[k]["id"]: m for k, m in guessed.items()})
+        except Exception:
+            log.exception("ai estimate failed")
+    est = {t["id"]: est.get(t["id"], DEFAULT_EST) for t in todo}
+    caps = await capacities(uid, start, end, now)
+    draft = {"start": start.isoformat(), "end": end.isoformat(), "approved": False, "caps": caps,
+             "order": [t["id"] for t in todo], "titles": {t["id"]: t["title"] for t in todo},
+             "dues": {t["id"]: t["due"] for t in todo}, "later": sorted(later & set(est)), "est": est,
+             **spread(todo, est, caps, later, end.isoformat())}  # fmt: skip
+    await _set(f"autoplan_draft:{uid}", draft)
+    return draft
+
+
+def _day_label(iso: str, today: date) -> str:
+    d = date.fromisoformat(iso)
+    rel = {0: "сегодня", 1: "завтра"}.get((d - today).days)
+    return f"{WD[d.weekday()]} {d:%d.%m}" + (f" ({rel})" if rel else "")
+
+
+def draft_text(draft: dict, today: date) -> str:
+    start, end = date.fromisoformat(draft["start"]), date.fromisoformat(draft["end"])
+    head = _day_label(draft["start"], today) if start == end else f"{start:%d.%m}–{end:%d.%m}"
+    lines = [f"🗓 Как я хочу расставить задачи на {head}:", ""]
+    for d, entries in draft["days"].items():
+        cap = draft["caps"].get(d, 0)
+        used = sum(e["minutes"] for e in entries)
+        lines.append(f"<b>{_day_label(d, today)}</b> · {_dur(used)} из {_dur(cap)}" if cap else f"<b>{_day_label(d, today)}</b> · окон нет")
+        for e in entries:
+            due = draft["dues"].get(e["task"]) or ""
+            mark = (" ⏭" if e["task"] in draft.get("later", []) else
+                    f" · 🔥 просрочено ({date.fromisoformat(due):%d.%m})" if due and due < draft["start"] else
+                    f" · срок {date.fromisoformat(due):%d.%m}" if due else "")  # fmt: skip
+            lines.append(f"  • {escape(e['title'])} — {_dur(e['minutes'])}{mark}")
+        lines.append("")
+    if draft["late"]:
+        lines.append("⚠️ К сроку не успеваю: " + "; ".join(f"{escape(x['title'])} (срок {date.fromisoformat(x['due']):%d.%m})" for x in draft["late"]))
+    if draft["over"]:
+        lines.append("📦 Не влезло в период: " + "; ".join(f"{escape(x['title'])} — ещё {_dur(x['minutes'])}" for x in draft["over"]))
+    lines += ["", "Нормально? «✏️ Поправить» — срок, «можно позже» или сколько времени нужно."]
+    return "\n".join(lines).strip()
+
+
+def draft_markup() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [Btn("✅ Нормально — расставь по времени", callback_data="ap:ok")],
+        [Btn("✏️ Поправить задачу", callback_data="ap:ed"), Btn("📅 Другой период", callback_data="ap:per")],
+    ])  # fmt: skip
+
+
+def period_markup() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [Btn("Сегодня", callback_data="ap:p:0:1"), Btn("Завтра", callback_data="ap:p:1:1"), Btn("3 дня", callback_data="ap:p:0:3")],
+        [Btn("Неделя", callback_data="ap:p:0:7"), Btn("2 недели", callback_data="ap:p:0:14"), Btn("📅 До даты…", callback_data="ap:until")],
+    ])  # fmt: skip
+
+
+def edit_markup(draft: dict) -> InlineKeyboardMarkup:
+    rows = [[Btn(f"{'⏭ ' if i in draft.get('later', []) else ''}{draft['titles'][i][:40]} · {_dur(draft['est'][i])}", callback_data=f"ap:t:{n}")]
+            for n, i in enumerate(draft["order"][:24])]  # fmt: skip
+    rows.append([Btn("↩️ К плану", callback_data="ap:back")])
+    return InlineKeyboardMarkup(rows)
+
+
+def task_card(draft: dict, n: int, today: date) -> tuple[str, InlineKeyboardMarkup]:
+    i = draft["order"][n]
+    due = draft["dues"].get(i) or ""
+    later = i in draft.get("later", [])
+    text = (f"✏️ <b>{escape(draft['titles'][i])}</b>\nСрок: {f'{date.fromisoformat(due):%d.%m}' if due else 'нет'} · "
+            f"нужно времени: {_dur(draft['est'][i])}" + (" · ⏭ можно позже" if later else "") +
+            "\n\nСрок ставлю в Notion по-настоящему (напоминания тоже по нему).")  # fmt: skip
+    kb = InlineKeyboardMarkup([
+        [Btn("📌 Срок сегодня", callback_data=f"ap:s:{n}:0"), Btn("📌 Завтра", callback_data=f"ap:s:{n}:1"), Btn("📅 Свой срок", callback_data=f"ap:s:{n}:d")],
+        [Btn("↩️ Обычная важность" if later else "⏭ Можно позже — не самая важная", callback_data=f"ap:s:{n}:{'n' if later else 'l'}")]
+        + ([Btn("✖ Без срока", callback_data=f"ap:s:{n}:x")] if due else []),
+        [Btn(f"⏱ {_dur(m)}", callback_data=f"ap:m:{n}:{m}") for m in (30, 60, 120, 240)],
+        [Btn("↩️ К плану", callback_data="ap:back")],
+    ])  # fmt: skip
+    return text, kb
+
+
+async def set_task(uid: int, task_id: str, action: str, today: date, when: str | None = None) -> None:
+    """Правка задачи из черновика: срок (настоящий, в Notion), «можно позже», сколько минут нужно."""
+    if action in ("0", "1"):
+        await notion.set_when(task_id, (today + timedelta(days=int(action))).isoformat())
+    elif action == "date" and when:
+        await notion.set_when(task_id, when)
+    elif action == "x":
+        await notion.set_when(task_id, None)
+    elif action in ("l", "n"):
+        prio = await _get(f"focus:prio:{uid}", {})
+        if action == "l":
+            prio[task_id] = "later"
+        else:
+            prio.pop(task_id, None)
+        await _set(f"focus:prio:{uid}", prio)
+    elif action.isdigit():
+        mine = await _get(f"focus:est:{uid}", {})
+        mine[task_id] = int(action)
+        await _set(f"focus:est:{uid}", mine)
+    from . import widget
+
+    widget._plans_cache.pop(uid, None)
+
+
+async def approve(uid: int, now: datetime) -> list[tuple[date, dict]]:
+    """Она одобрила черновик: каждый день периода — по времени в окнах (make_plan берёт задачи из черновика)."""
+    draft = await _get(f"autoplan_draft:{uid}", {})
+    draft["approved"] = True
+    await _set(f"autoplan_draft:{uid}", draft)
+    out = []
+    for d in draft.get("days") or {}:
+        day = date.fromisoformat(d)
+        out.append((day, await make_plan(uid, day, now if day == now.date() else None)))
+    return out
+
+
+def approved_text(plans: list[tuple[date, dict]], today: date) -> str:
+    lines = ["✅ Расставила по времени:", ""]
+    for day, plan in plans:
+        if not plan["blocks"]:
+            continue
+        lines.append(f"<b>{_day_label(day.isoformat(), today)}</b>")
+        lines += [f"  {b['start']}–{b['end']} {'🐸' if b['frog'] else '🎯'} {escape(b['title'])}" for b in plan["blocks"]]
+        lines.append("")
+    lines.append("Каждое утро пришлю день заново (если расписание поменялось — время подстроится). Задачи — в виджете с «▶ начать».")
+    return "\n".join(lines)
 
 
 def _autoplan_due(now: datetime, settings: dict) -> str | None:

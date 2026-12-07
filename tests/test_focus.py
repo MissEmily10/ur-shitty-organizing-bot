@@ -204,13 +204,82 @@ async def run():
     assert kb[0][0].web_app.url.endswith("/focus#tab=timer")
     await app.process_update(h.text("/focus", user=h.person(77, "Аня")))
     ai.plan_day = plan_day
+
+    # 10. план на период: spread — со сроком раньше, большая растягивается, к сроку не влезла — ⚠️, «позже» — в конце
+    todo = [{"id": "big", "title": "Большая", "due": ""}, {"id": "dz", "title": "ДЗ", "due": "2030-01-02"},
+            {"id": "lat", "title": "Потом", "due": ""}]  # fmt: skip
+    sp = focus.spread(todo, {"big": 300, "dz": 60, "lat": 100}, {"2030-01-01": 150, "2030-01-02": 150, "2030-01-03": 150}, {"lat"}, "2030-01-03")
+    assert [(e["task"], e["minutes"]) for e in sp["days"]["2030-01-01"]] == [("dz", 60), ("big", 90)], sp
+    assert [(e["task"], e["minutes"]) for e in sp["days"]["2030-01-02"]] == [("big", 150)]
+    assert [(e["task"], e["minutes"]) for e in sp["days"]["2030-01-03"]] == [("big", 60), ("lat", 90)] and sp["over"] == [{"task": "lat", "title": "Потом", "minutes": 10}]
+    tight = focus.spread([{"id": "dz", "title": "ДЗ", "due": "2030-01-01"}], {"dz": 200}, {"2030-01-01": 100, "2030-01-02": 150}, set(), "2030-01-02")
+    assert tight["late"] == [{"task": "dz", "title": "ДЗ", "due": "2030-01-01"}] and tight["days"]["2030-01-02"][0]["minutes"] == 100
+    overdue = focus.spread([{"id": "dz", "title": "ДЗ", "due": "2029-12-30"}], {"dz": 60}, {"2030-01-01": 100}, set(), "2030-01-01")
+    assert overdue["late"] == [] and overdue["days"]["2030-01-01"][0]["task"] == "dz", "просроченное — первым, но не «не успеваю»"
+
+    async def estimate(items):
+        return {k: 90 for k in range(len(items))}
+    ai.estimate = estimate
+    whens = []
+
+    async def set_when(pid, when):
+        whens.append((pid, when))
+        for n in notes:
+            if n["id"] == pid:
+                n["when"] = when
+    notion.set_when = set_when
+
+    await app.process_update(h.text("/autoplan"))
+    assert "На какой период" in h.texts(chat=42)[-1]
+    await app.process_update(h.callback("ap:p:1:3"))
+    draft_msg = [d for e, d in h.sent if e == "editMessageText"][-1]
+    assert "Как я хочу расставить" in draft_msg["text"] and "ap:ok" in str(draft_msg["reply_markup"]), draft_msg["text"]
+    draft = json.loads(values["autoplan_draft:42"])
+    assert len(draft["days"]) == 3 and draft["start"] == DAY.isoformat() and set(draft["est"].values()) == {90}
+    first = draft["days"][DAY.isoformat()]
+    assert first and first[0]["title"] == "Отправить дз по фото", "просроченное — первым"
+
+    # ✏️ поправить: «можно позже», срок завтра (в Notion), своя оценка времени, свой срок словами
+    await app.process_update(h.callback("ap:ed"))
+    n = draft["order"].index("a" * 32)
+    await app.process_update(h.callback(f"ap:t:{n}"))
+    assert "Сайт Соне" in [d for e, d in h.sent if e == "editMessageText"][-1]["text"]
+    await app.process_update(h.callback(f"ap:s:{n}:l"))
+    draft = json.loads(values["autoplan_draft:42"])
+    assert "a" * 32 in draft["later"] and draft["order"][-1] == "a" * 32 or "a" * 32 in draft["later"]
+    await app.process_update(h.callback(f"ap:m:{draft['order'].index('a' * 32)}:30"))
+    draft = json.loads(values["autoplan_draft:42"])
+    assert draft["est"]["a" * 32] == 30
+    k = draft["order"].index("c" * 32)
+    await app.process_update(h.callback(f"ap:s:{k}:1"))
+    assert whens[-1][0] == "c" * 32 and whens[-1][1] > DAY.isoformat()[:8]
+    await app.process_update(h.callback(f"ap:s:{k}:d"))
+    prompt = h.texts(chat=42)[-1]
+    assert prompt.startswith(main.AP_DUE_PROMPT) and f"№{k}" in prompt
+    await app.process_update(h.text("15.01", reply_to={"message_id": 1, "date": 0, "chat": h.CHAT, "from": h.BOT_USER, "text": prompt}))
+    assert whens[-1][0] == "c" * 32 and whens[-1][1].endswith("-01-15"), whens[-1]
+
+    # ✅ нормально — по времени на каждый день; утром этот день берёт задачи из одобренного плана
+    await app.process_update(h.callback("ap:ok"))
+    done_text = [d for e, d in h.sent if e == "editMessageText"][-1]["text"]
+    assert "Расставила по времени" in done_text, done_text
+    assert json.loads(values["autoplan_draft:42"])["approved"]
+    day_plan = json.loads(values[f"autoplan:42:{DAY.isoformat()}"])
+    assert day_plan["source"] == "твой план на период" and day_plan["blocks"], day_plan
+    # «до даты» словами
+    await app.process_update(h.callback("ap:until"))
+    prompt = h.texts(chat=42)[-1]
+    assert prompt.startswith(main.AP_UNTIL_PROMPT)
+    await app.process_update(h.text("до " + (DAY + timedelta(days=2)).strftime("%d.%m"), reply_to={"message_id": 1, "date": 0, "chat": h.CHAT, "from": h.BOT_USER, "text": prompt}))
+    draft = json.loads(values["autoplan_draft:42"])
+    assert draft["end"] == (DAY + timedelta(days=2)).isoformat() and not draft["approved"], draft["end"]
     await app.process_update(h.text("/autoplan завтра"))
-    assert "Вставила задачи" in h.texts(chat=42)[-1], h.texts(chat=42)[-1]
+    assert "Как я хочу расставить" in h.texts(chat=42)[-1], h.texts(chat=42)[-1]
     await app.process_update(h.text("/autoplan 8:15"))
     assert (await scheduler.get_settings(42))["autoplan"] == "08:15"
     await app.process_update(h.callback(f"ap:redo:{DAY.isoformat()}"))
     edited = [d["text"] for e, d in h.sent[-3:] if e == "editMessageText"]
-    assert edited and "Вставила" in edited[-1] and "лучше не получается" in edited[-1], edited
+    assert edited and "Вставила" in edited[-1] and "🔄" in edited[-1], edited
 
     # Telegram отвечает «not modified» (дважды за минуту) — не ошибка для владелицы
     from telegram.error import BadRequest

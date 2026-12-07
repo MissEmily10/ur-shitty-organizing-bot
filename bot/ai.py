@@ -916,3 +916,25 @@ async def eisenhower(today: str, tasks: list[tuple[str, str]]) -> dict[int, int]
             if 0 <= k < len(tasks) and k not in out:
                 out[k] = int(q)
     return {k: out.get(k, 2) for k in range(len(tasks))}
+
+
+ESTIMATE_PROMPT = """Оцени, сколько всего минут сосредоточенной работы нужно школьнице-дизайнеру на каждую задачу целиком
+(не на один подход). Мелочь — 15–30, домашка — 45–120, этап большого проекта — 180–600.
+Задачи (номер. название | часть чего):
+{tasks}
+Ответь только JSON: {{"номер": минуты, …}}"""
+
+
+async def estimate(tasks: list[tuple[str, str]]) -> dict[int, int]:
+    """{индекс с 0: минуты 15–600}; чего модель не оценила — нет в ответе."""
+    lines = "\n".join(f"{i}. {t}" + (f" | {p}" if p else "") for i, (t, p) in enumerate(tasks, 1))
+    raw = _json_object(await _complete(ESTIMATE_PROMPT.format(tasks=lines), 600))
+    out = {}
+    for k, v in raw.items():
+        try:
+            n, minutes = int(k) - 1, int(v)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= n < len(tasks):
+            out[n] = max(15, min(600, minutes))
+    return out

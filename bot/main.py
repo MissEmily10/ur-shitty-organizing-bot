@@ -1179,6 +1179,14 @@ async def on_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         await _crossed_found(update.message, uid, sorted({int(n) for n in re.findall(r"\d+", update.message.text)}))
         return
 
+    if asked(AP_UNTIL_PROMPT):
+        if is_owner(uid):
+            await _until_reply(update.message, uid)
+        return
+    if asked(AP_DUE_PROMPT):
+        if is_owner(uid):
+            await _due_reply(update.message, uid, bot_text)
+        return
     if asked(INVITE_PROMPT):
         if is_owner(update.effective_user.id):
             await _create_invite(update.message, ctx, update.message.text)
@@ -2829,8 +2837,31 @@ async def focus_cmd(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(FOCUS_TEXT, reply_markup=_focus_markup())
 
 
+AP_UNTIL_PROMPT = "📅 До какого дня разложить задачи? Напиши словами: «до пятницы», «20 декабря», «25.12»."
+AP_DUE_PROMPT = "📅 Новый срок для задачи"
+
+
+async def _show_draft(target, uid: int, start: date, end: date, edit: bool = False) -> None:
+    """Черновик плана на период: по дням, без точного времени. target — сообщение (ответить) или кнопка (изменить)."""
+    now = scheduler.local_now(await scheduler.get_settings(uid))
+    old = await focus._get(f"autoplan_draft:{uid}", {})
+    keep = old.get("est") if old.get("start") == start.isoformat() else None
+    if edit:
+        await target.edit_message_text("🧠 Смотрю окна по дням и прикидываю, сколько времени на что нужно…")
+        msg = None
+    else:
+        msg = await target.reply_text("🧠 Смотрю окна по дням и прикидываю, сколько времени на что нужно…")
+    draft = await focus.make_draft(uid, start, end, now, keep_est=keep)
+    text, kb = focus.draft_text(draft, now.date()), focus.draft_markup()
+    if edit:
+        await target.edit_message_text(text, reply_markup=kb, parse_mode=ParseMode.HTML)
+    else:
+        await msg.edit_text(text, reply_markup=kb, parse_mode=ParseMode.HTML)
+
+
 async def autoplan_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
-    """/autoplan — разложить задачи по окнам сегодня; «завтра»; «8:30» — время утреннего автоплана; «выкл»."""
+    """/autoplan — выбрать период → черновик по дням → поправить → «✅ Нормально» → по времени.
+    «/autoplan завтра» — сразу черновик на завтра; «8:30» — время утреннего плана; «выкл»."""
     uid = update.effective_user.id
     if not is_owner(uid):
         await update.message.reply_text("Автоплан пока только у владелицы бота.")
@@ -2845,32 +2876,114 @@ async def autoplan_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         await update.message.reply_text(f"🧠 Каждое утро в {at} буду сама вставлять задачи в свободные окна дня.")
         return
     now = scheduler.local_now(await scheduler.get_settings(uid))
-    day = now.date() + timedelta(days=1) if arg.startswith("завтр") else now.date()
-    wait = await update.message.reply_text("🧠 Смотрю окна и задачи…")
-    plan = await focus.make_plan(uid, day, now)
-    await wait.edit_text(focus.plan_text(plan, day, now.date()), reply_markup=focus.plan_markup(day, plan["blocks"]) if plan["blocks"] else None)
+    if arg.startswith(("завтр", "сегодн")):
+        day = now.date() + timedelta(days=1 if arg.startswith("завтр") else 0)
+        await _show_draft(update.message, uid, day, day)
+        return
+    await update.message.reply_text("🗓 На какой период разложить задачи? Сначала покажу по дням — поправишь, потом расставлю по времени.",
+                                    reply_markup=focus.period_markup())  # fmt: skip
+
+
+async def _until_reply(message: Message, uid: int) -> None:
+    now = scheduler.local_now(await scheduler.get_settings(uid))
+    found = whenparse.parse(message.text.replace("до ", " "), now)
+    if not found or found.at.date() < now.date():
+        await _ask(message, AP_UNTIL_PROMPT)
+        return
+    end = min(found.at.date(), now.date() + timedelta(days=focus.PERIOD_MAX - 1))
+    await _show_draft(message, uid, now.date(), end)
+
+
+async def _due_reply(message: Message, uid: int, bot_text: str) -> None:
+    m = re.search(r"№(\d+)", bot_text)
+    draft = await focus._get(f"autoplan_draft:{uid}", {})
+    if not m or int(m.group(1)) >= len(draft.get("order") or []):
+        await message.reply_text("Черновик устарел — /autoplan заново.")
+        return
+    now = scheduler.local_now(await scheduler.get_settings(uid))
+    found = whenparse.parse(message.text, now)
+    if not found:
+        await _ask(message, f"{AP_DUE_PROMPT} №{m.group(1)}: не поняла дату. Например: «в пятницу», «15.12».")
+        return
+    await focus.set_task(uid, draft["order"][int(m.group(1))], "date", now.date(), found.at.date().isoformat())
+    await _show_draft(message, uid, date.fromisoformat(draft["start"]), date.fromisoformat(draft["end"]))
 
 
 async def on_autoplan_button(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
+    """ap:redo:<дата> — переставить день; ap:p:<сдвиг>:<дней> — период; ap:per — выбрать период; ap:until — до даты;
+    ap:ok — одобрить черновик; ap:ed — список задач; ap:t:<n> — карточка; ap:s:<n>:<0|1|d|x|l|n> — срок / позже;
+    ap:m:<n>:<мин> — сколько времени; ap:back — к черновику."""
     q = update.callback_query
-    if not is_owner(q.from_user.id):
+    uid = q.from_user.id
+    if not is_owner(uid):
         await q.answer()
         return
-    day = date.fromisoformat(q.data.split(":")[2])
-    await q.answer("Переставляю…")
-    now = scheduler.local_now(await scheduler.get_settings(q.from_user.id))
-    before = await focus._get(f"autoplan:{q.from_user.id}:{day.isoformat()}", {})
-    plan = await focus.make_plan(q.from_user.id, day, now)
-    old = [(b["start"], b["task"]) for b in before.get("blocks") or []]
-    same = old == [(b["start"], b["task"]) for b in plan["blocks"]]
-    # подпись со временем: сообщение всегда меняется (Telegram не даёт «изменить» на тот же самый текст)
-    stamp = f"\n\n🔄 {now:%H:%M} — " + ("лучше не получается: окна и задачи те же." if same else "переставила.")
-    try:
-        await q.edit_message_text(focus.plan_text(plan, day, now.date()) + stamp,
-                                  reply_markup=focus.plan_markup(day, plan["blocks"]) if plan["blocks"] else None)  # fmt: skip
-    except BadRequest as e:
-        if "not modified" not in str(e).lower():
-            raise
+    parts = q.data.split(":")
+    action = parts[1]
+    now = scheduler.local_now(await scheduler.get_settings(uid))
+    draft = await focus._get(f"autoplan_draft:{uid}", {})
+    if action in ("ok", "ed", "t", "s", "m", "back") and not draft.get("order"):
+        await q.answer("Черновик устарел — /autoplan заново", show_alert=True)
+        return
+    if action == "redo":
+        day = date.fromisoformat(parts[2])
+        await q.answer("Переставляю…")
+        before = await focus._get(f"autoplan:{uid}:{day.isoformat()}", {})
+        plan = await focus.make_plan(uid, day, now)
+        same = [(b["start"], b["task"]) for b in before.get("blocks") or []] == [(b["start"], b["task"]) for b in plan["blocks"]]
+        # подпись со временем: сообщение всегда меняется (Telegram не даёт «изменить» на тот же самый текст)
+        stamp = f"\n\n🔄 {now:%H:%M} — " + ("лучше не получается: окна и задачи те же." if same else "переставила.")
+        try:
+            await q.edit_message_text(focus.plan_text(plan, day, now.date()) + stamp,
+                                      reply_markup=focus.plan_markup(day, plan["blocks"]) if plan["blocks"] else None)  # fmt: skip
+        except BadRequest as e:
+            if "not modified" not in str(e).lower():
+                raise
+        return
+    if action == "per":
+        await q.answer()
+        await q.edit_message_text("🗓 На какой период разложить задачи?", reply_markup=focus.period_markup())
+        return
+    if action == "until":
+        await q.answer()
+        await _ask(q.message, AP_UNTIL_PROMPT)
+        return
+    if action == "p":
+        await q.answer("Раскладываю…")
+        start = now.date() + timedelta(days=int(parts[2]))
+        await _show_draft(q, uid, start, start + timedelta(days=int(parts[3]) - 1), edit=True)
+        return
+    if action == "ok":
+        await q.answer("Расставляю по времени…")
+        plans = await focus.approve(uid, now)
+        first = next(((d, p) for d, p in plans if p["blocks"]), None)
+        await q.edit_message_text(focus.approved_text(plans, now.date()), parse_mode=ParseMode.HTML,
+                                  reply_markup=focus.plan_markup(first[0], first[1]["blocks"]) if first else None)  # fmt: skip
+        return
+    if action in ("ed", "back"):
+        await q.answer()
+        if action == "ed":
+            await q.edit_message_text("✏️ Какую задачу поправить?", reply_markup=focus.edit_markup(draft))
+        else:
+            await q.edit_message_text(focus.draft_text(draft, now.date()), reply_markup=focus.draft_markup(), parse_mode=ParseMode.HTML)
+        return
+    n = int(parts[2])
+    if n >= len(draft["order"]):
+        await q.answer("Черновик устарел — /autoplan заново", show_alert=True)
+        return
+    if action == "t":
+        await q.answer()
+        text, kb = focus.task_card(draft, n, now.date())
+        await q.edit_message_text(text, reply_markup=kb, parse_mode=ParseMode.HTML)
+        return
+    task_id = draft["order"][n]
+    if action == "s" and parts[3] == "d":
+        await q.answer()
+        await _ask(q.message, f"{AP_DUE_PROMPT} №{n} «{draft['titles'][task_id][:60]}»: напиши словами — «в пятницу», «15.12».")
+        return
+    await q.answer("Пересчитываю…")
+    await focus.set_task(uid, task_id, parts[3], now.date())
+    await _show_draft(q, uid, date.fromisoformat(draft["start"]), date.fromisoformat(draft["end"]), edit=True)
 
 
 async def spotify_cmd(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
