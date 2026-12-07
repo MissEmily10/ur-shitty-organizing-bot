@@ -194,7 +194,7 @@ async def make_plan(uid: int, day: date, now: datetime | None = None) -> dict:
             try:
                 picked = await ai.plan_day(f"{day:%d.%m}", [(t["title"], t["when"], t["urgency"]) for t in todo],
                                            [f"{_hm(a)}–{_hm(b)}" for a, b in windows], sum(b - a for a, b in windows))  # fmt: skip
-                chosen = [(todo[k], minutes) for k, minutes in picked["plan"]]
+                chosen = [(todo[k], minutes) for k, minutes in picked["plan"] if 0 <= k < len(todo)]
                 if not frog_id and picked["frog"] is not None:
                     frog_id = todo[picked["frog"]]["id"]
             except Exception:

@@ -2859,8 +2859,18 @@ async def on_autoplan_button(update: Update, _: ContextTypes.DEFAULT_TYPE) -> No
     day = date.fromisoformat(q.data.split(":")[2])
     await q.answer("Переставляю…")
     now = scheduler.local_now(await scheduler.get_settings(q.from_user.id))
+    before = await focus._get(f"autoplan:{q.from_user.id}:{day.isoformat()}", {})
     plan = await focus.make_plan(q.from_user.id, day, now)
-    await q.edit_message_text(focus.plan_text(plan, day, now.date()), reply_markup=focus.plan_markup(day, plan["blocks"]) if plan["blocks"] else None)
+    old = [(b["start"], b["task"]) for b in before.get("blocks") or []]
+    same = old == [(b["start"], b["task"]) for b in plan["blocks"]]
+    # подпись со временем: сообщение всегда меняется (Telegram не даёт «изменить» на тот же самый текст)
+    stamp = f"\n\n🔄 {now:%H:%M} — " + ("лучше не получается: окна и задачи те же." if same else "переставила.")
+    try:
+        await q.edit_message_text(focus.plan_text(plan, day, now.date()) + stamp,
+                                  reply_markup=focus.plan_markup(day, plan["blocks"]) if plan["blocks"] else None)  # fmt: skip
+    except BadRequest as e:
+        if "not modified" not in str(e).lower():
+            raise
 
 
 async def spotify_cmd(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:

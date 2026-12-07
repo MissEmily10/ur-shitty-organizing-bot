@@ -209,7 +209,22 @@ async def run():
     await app.process_update(h.text("/autoplan 8:15"))
     assert (await scheduler.get_settings(42))["autoplan"] == "08:15"
     await app.process_update(h.callback(f"ap:redo:{DAY.isoformat()}"))
-    assert any(e == "editMessageText" and "Вставила" in d.get("text", "") for e, d in h.sent[-3:])
+    edited = [d["text"] for e, d in h.sent[-3:] if e == "editMessageText"]
+    assert edited and "Вставила" in edited[-1] and "лучше не получается" in edited[-1], edited
+
+    # Telegram отвечает «not modified» (дважды за минуту) — не ошибка для владелицы
+    from telegram.error import BadRequest
+    real = h._fake_post
+
+    async def not_modified(self, endpoint, data=None, *a, **k):
+        if endpoint == "editMessageText":
+            raise BadRequest("Message is not modified: specified new message content and reply markup are exactly the same")
+        return await real(self, endpoint, data, *a, **k)
+    from telegram.ext import ExtBot
+    ExtBot._do_post = not_modified
+    await app.process_update(h.callback(f"ap:redo:{DAY.isoformat()}"))
+    ExtBot._do_post = real
+    assert not any("Что-то пошло не так" in t for t in h.texts(chat=42)[-2:]), h.texts(chat=42)[-2:]
     await app.process_update(h.text("/autoplan выкл"))
     assert (await scheduler.get_settings(42))["autoplan"] == ""
     job = next(j for j in scheduler.JOBS if j.name == "autoplan")
