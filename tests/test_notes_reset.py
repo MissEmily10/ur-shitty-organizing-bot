@@ -37,6 +37,8 @@ async def run():
 
     notion.open_notes, notion.trash, notion.create_idea, notion.set_type = open_notes, trash, create_idea, set_type
     notion.get_value, notion.set_value = get_value, set_value
+    values["autoplan_draft:42"] = json.dumps({"order": ["o1"]})
+    values["focus:matrix:42"] = json.dumps({"o1": 1})
     app = await h.make_app()
 
     plan = json.loads(notes_reset.RESET_FILE.read_text(encoding="utf-8"))
@@ -44,15 +46,17 @@ async def run():
     doc = next(d for e, d in h.sent if e == "sendDocument")
     assert "Старая" in doc["document"].input_file_content.decode() and trashed == ["o1", "o2"]
     mains = [c for c in created if c[3] is None]
-    assert [c[1] for c in mains] == [t["title"] for t in plan["tasks"]] and len(mains) == 8
-    project = mains[-1]
+    assert [c[1] for c in mains] == [t["title"] for t in plan["tasks"]]
+    big = next(t for t in plan["tasks"] if t.get("steps"))
+    project = next(c for c in mains if c[1] == big["title"])
     steps = [c for c in created if c[3] == project[0]]
-    assert len(steps) == 9 and all(s[2] for s in steps) and steps[-1][1].startswith("ИП 9"), steps
+    assert [s[1] for s in steps] == [x["title"] for x in big["steps"]] and all(s[2] for s in steps), steps
     assert [s[2] for s in steps] == sorted(s[2] for s in steps), "шаги по порядку сроков"
     assert any(b["type"] == "to_do" for b in steps[0][5]) and any(b["type"] == "heading_1" for b in project[5])
     assert set(typed) == {"📋 Задача"} and all(c[4] == "Эмили" for c in created)
     assert json.loads(values["plan_order:42"]) == [c[0] for c in mains] and values[f"seed:notes_reset:{plan['id']}"] == "done"
-    assert "2 старых" in report and "Сделать индивидуальный проект — 9 шагов" in report, report
+    assert "2 старых" in report and f"{big['title']} — {len(steps)} шагов" in report, report
+    assert values["autoplan_draft:42"] == "" and values["focus:matrix:42"] == "", "старый план на период — сброшен"
 
     # второй запуск: новые задачи не трогаются
     n = len(created)
@@ -77,14 +81,20 @@ async def run():
         return [{"id": c[0], "title": c[1], "url": "", "when": c[2], "parent_id": c[3], "author": c[4]} for c in created if c[0] not in trashed]
 
     notion.trash, notion.children, notion.rewrite, notion.open_notes = trash2, children, rewrite, open_notes2
+    import tempfile
+    from pathlib import Path
+    upd = Path(tempfile.mkdtemp()) / "updates.json"
+    upd.write_text(json.dumps([{"id": "t1", "find": big["title"], "text": "# Новый план", "steps": [
+        {"title": "Шаг А", "when": "2027-01-10"}, {"title": "Шаг Б", "when": "2027-02-28"}]}]), encoding="utf-8")
+    notes_reset.UPDATES_FILE = upd
     before = len(created)
     report = await notes_reset.run_updates(42, "06.12")
     new = [c for c in created[before:]]
-    assert len(new) == 8 and all(c[3] == project[0] for c in new) and new[-1][2] == "2027-02-28" and new[0][1].startswith("ИП 6–13.12")
-    assert sorted(p for _, p in log) == sorted(s[0] for s in steps), "старые ИП 1–9 — в корзину"
-    assert rewritten[0][0] == project[0] and rewritten[0][1] == "Сделать индивидуальный проект" and any(b["type"] == "heading_1" for b in rewritten[0][2])
-    assert "8 шагов" in report[0] and "28.02" in report[0] and "9 шагов" in report[0], report
-    assert await notes_reset.run_updates(42, "06.12") == [] and len(created) == before + 8, "второй раз — ничего"
+    assert [c[1] for c in new] == ["Шаг А", "Шаг Б"] and all(c[3] == project[0] for c in new) and new[-1][2] == "2027-02-28"
+    assert sorted(p for _, p in log) == sorted(s[0] for s in steps), "старые шаги — в корзину"
+    assert rewritten[0][0] == project[0] and rewritten[0][1] == big["title"] and any(b["type"] == "heading_1" for b in rewritten[0][2])
+    assert "2 шагов" in report[0] and "28.02" in report[0] and f"{len(steps)} шагов" in report[0], report
+    assert await notes_reset.run_updates(42, "06.12") == [] and len(created) == before + 2, "второй раз — ничего"
     print("notes reset OK")
 
 

@@ -75,9 +75,15 @@ async def run(bot, uid: int, author: str = "") -> str | None:
                                                 when=s.get("when"), ai_type=TASK_TYPE, parent=pid)  # fmt: skip
             await notion.set_type(child, TASK_TYPE)
         if steps:
-            line += f" — {len(steps)} шагов, защита {steps[-1]['when'][8:10]}.{steps[-1]['when'][5:7]}"
+            line += f" — {len(steps)} шагов, последний срок {steps[-1]['when'][8:10]}.{steps[-1]['when'][5:7]}"
+        if task.get("report"):
+            line += f" ({task['report']})"
         made.append(line)
     await notion.set_value(f"plan_order:{uid}", json.dumps(order))
+    # план на период и выбор техник ссылались на старые задачи — начинаем с чистого листа
+    for k in ("autoplan_draft", "focus:frog", "focus:ivy", "focus:135", "focus:matrix", "focus:prio", "focus:est"):
+        if await notion.get_value(f"{k}:{uid}"):
+            await notion.set_value(f"{k}:{uid}", "")
     await notion.set_value(key, "done")
     return (f"🧹 Убрала в корзину Notion {removed} старых заметок (список — файлом выше) и оставила только твои задачи:\n\n"
             + "\n".join(made))  # fmt: skip

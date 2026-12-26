@@ -188,7 +188,9 @@ async def make_plan(uid: int, day: date, now: datetime | None = None) -> dict:
         # день из плана на период, который она одобрила: те же задачи, время — заново по окнам
         open_ids = {x["id"] for p in await widget.plans(uid, today) for x in [p, *p["steps"]]}
         chosen = [({"id": e["task"], "title": e["title"]}, e["minutes"]) for e in planned if e["task"] in open_ids]
-        frog_id = frog_id or next((e["task"] for e in planned if e["task"] in open_ids), None)
+        planned = planned if chosen else None  # все задачи дня уже закрыты или удалены — решаем заново
+    if planned:
+        frog_id = frog_id or chosen[0][0]["id"]
         source = "твой план на период"
     elif ott.get("date") == day.isoformat():
         chosen = [(by_id[i], 90) for i in ott.get("big", []) if i in by_id] + [(by_id[i], 45) for i in ott.get("mid", []) if i in by_id]
