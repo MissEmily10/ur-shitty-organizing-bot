@@ -43,11 +43,42 @@ async def run(bot, uid: int, author: str = "") -> str | None:
     if not uid or not plan:
         return None
     key = f"seed:notes_reset:{plan['id']}"
-    if await notion.get_value(key):
+    state = await notion.get_value(key) or ""
+    if state == "done":
         return None
-    await notion.set_value(key, "started")
-    old = await notion.open_notes(uid, limit=2000)
-    author = author or next((n["author"] for n in old if n.get("author")), "")
+    # Порядок такой, чтобы перезапуск бота посреди чистки ничего не терял: сначала новые задачи,
+    # их id — во флаг, потом старые в корзину. После перезапуска чистка продолжается с того же места.
+    made, order = [], []
+    if state.startswith("created:"):
+        order = json.loads(state[len("created:"):])
+        made = [f"• {t['title']}" for t in plan["tasks"]]
+    else:
+        await notion.set_value(key, "started")
+    old = [n for n in await notion.open_notes(uid, limit=2000) if n["id"] not in order]
+    keep = set(order)
+    if not order:
+        author = author or next((n["author"] for n in old if n.get("author")), "")
+        for task in plan["tasks"]:
+            pid, _ = await notion.create_idea(task["title"], "Текст", [], to_blocks(task.get("text", "")), [], uid, author,
+                                              when=task.get("when"), ai_type=TASK_TYPE)  # fmt: skip
+            await notion.set_type(pid, TASK_TYPE)
+            order.append(pid)
+            keep.add(pid)
+            line = f"• {task['title']}"
+            steps = task.get("steps") or []
+            for s in steps:
+                child, _ = await notion.create_idea(s["title"], "Текст", [], to_blocks(s.get("text", "")), [], uid, author,
+                                                    when=s.get("when"), ai_type=TASK_TYPE, parent=pid)  # fmt: skip
+                await notion.set_type(child, TASK_TYPE)
+                keep.add(child)
+            if steps:
+                line += f" — {len(steps)} шагов, последний срок {steps[-1]['when'][8:10]}.{steps[-1]['when'][5:7]}"
+            if task.get("report"):
+                line += f" ({task['report']})"
+            made.append(line)
+        await notion.set_value(key, "created:" + json.dumps(order))
+    else:
+        old = [n for n in old if n.get("parent_id") not in keep]  # шаги новых задач — не трогаем
     if old:
         await bot.send_document(
             uid,
@@ -62,23 +93,6 @@ async def run(bot, uid: int, author: str = "") -> str | None:
             removed += 1
         except notion.NotionError:
             log.exception("could not trash %s", n["id"])  # уже удалена вручную и т. п.
-    made, order = [], []
-    for task in plan["tasks"]:
-        pid, _ = await notion.create_idea(task["title"], "Текст", [], to_blocks(task.get("text", "")), [], uid, author,
-                                          when=task.get("when"), ai_type=TASK_TYPE)  # fmt: skip
-        await notion.set_type(pid, TASK_TYPE)
-        order.append(pid)
-        line = f"• {task['title']}"
-        steps = task.get("steps") or []
-        for s in steps:
-            child, _ = await notion.create_idea(s["title"], "Текст", [], to_blocks(s.get("text", "")), [], uid, author,
-                                                when=s.get("when"), ai_type=TASK_TYPE, parent=pid)  # fmt: skip
-            await notion.set_type(child, TASK_TYPE)
-        if steps:
-            line += f" — {len(steps)} шагов, последний срок {steps[-1]['when'][8:10]}.{steps[-1]['when'][5:7]}"
-        if task.get("report"):
-            line += f" ({task['report']})"
-        made.append(line)
     await notion.set_value(f"plan_order:{uid}", json.dumps(order))
     # план на период и выбор техник ссылались на старые задачи — начинаем с чистого листа
     for k in ("autoplan_draft", "focus:frog", "focus:ivy", "focus:135", "focus:matrix", "focus:prio", "focus:est"):

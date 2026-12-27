@@ -5482,16 +5482,24 @@ async def serve(app: Application) -> None:
         await app.bot.set_webhook(
             f"{c.WEBHOOK_BASE.rstrip('/')}/telegram", secret_token=webhook_secret, allowed_updates=Update.ALL_TYPES
         )
-        await set_commands(app)
-        await _announce_tick_link(app)
         await app.start()
         await web.TCPSite(runner, "0.0.0.0", c.PORT).start()
         log.info("Сервер слушает порт %s", c.PORT)
+        # Разовые дела при запуске (чистка заметок, расписание) бывают долгими — бот при этом уже отвечает
+        startup = asyncio.create_task(_startup(app))
         try:
             await asyncio.Event().wait()
         finally:
             await runner.cleanup()
             await app.stop()
+
+
+async def _startup(app: Application) -> None:
+    try:
+        await set_commands(app)
+        await _announce_tick_link(app)
+    except Exception:
+        log.exception("startup tasks failed")
 
 
 async def _ask(message: Message, prompt: str, **placeholder) -> Message:

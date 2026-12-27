@@ -19,7 +19,7 @@ from bot import ai, focus, main, notion, scheduler, timetable, widget
 from bot import config as c
 
 values: dict[str, str] = {}
-DAY = date.today() + timedelta(days=1)  # завтра: автоплан бывает на сегодня и завтра
+DAY = scheduler.local_now(scheduler.DEFAULT_SETTINGS).date() + timedelta(days=1)  # завтра по её часам: автоплан бывает на сегодня и завтра
 notes = [
     {"id": "a" * 32, "title": "Сайт Соне", "when": None, "parent_id": None, "author": "Э", "created_at": "1"},
     {"id": "b" * 32, "title": "Сделать индивидуальный проект", "when": None, "parent_id": None, "author": "Э", "created_at": "2"},

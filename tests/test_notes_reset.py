@@ -16,7 +16,7 @@ values: dict[str, str] = {}
 
 async def run():
     async def open_notes(uid, limit=500):
-        return [dict(n) for n in old if n["id"] not in trashed] + [{"id": i, "title": t, "url": "", "when": None, "parent_id": None, "author": ""} for i, t, *_ in created]
+        return [dict(n) for n in old if n["id"] not in trashed] + [{"id": c[0], "title": c[1], "url": "", "when": c[2], "parent_id": c[3], "author": c[4]} for c in created if c[0] not in trashed]
 
     async def trash(pid):
         trashed.append(pid)
@@ -61,6 +61,12 @@ async def run():
     # второй запуск: новые задачи не трогаются
     n = len(created)
     assert await notes_reset.run(app.bot, 42) is None and trashed == ["o1", "o2"] and len(created) == n
+    # бота перезапустили после создания задач, но до корзины: продолжает — без дублей, старое в корзину, новое цело
+    old.append({"id": "o3", "title": "Ещё старая", "url": "", "when": None, "parent_id": None, "author": "Эмили"})
+    values[f"seed:notes_reset:{plan['id']}"] = "created:" + json.dumps([c[0] for c in mains])
+    report = await notes_reset.run(app.bot, 42)
+    assert trashed == ["o1", "o2", "o3"] and len(created) == n and "1 старых" in report, (trashed, report)
+    assert values[f"seed:notes_reset:{plan['id']}"] == "done"
     # её план с дедлайнами вместо примерных шагов: новые шаги — раньше, чем старые уходят в корзину
     log = []
     real_trash = notion.trash
